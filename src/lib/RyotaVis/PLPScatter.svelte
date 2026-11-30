@@ -34,11 +34,17 @@
     selectedPoint = null;
   }
   const reviewCount = (game: SteamGame) => game.positive_reviews + game.negative_reviews;
+  const positiveReviewPercent = (game: SteamGame) => game.positive_reviews / reviewCount(game) * 100;
+  const priceLimit = 100;
+  const reviewLimit = 100_000;
+  const playtimeLimit = 166.7 * 60;
+  const sentimentLimit = 100;
   const sampledPoints = $derived.by(() => {
     const eligibleGames = games.filter((game) =>
-      Number.isFinite(game.price_no_sales) && game.price_no_sales >= 0 && game.price_no_sales <= 100 &&
-      Number.isFinite(reviewCount(game)) && reviewCount(game) >= 1 &&
-      Number.isFinite(game.avg_playtime_forever) && game.avg_playtime_forever > 0);
+      Number.isFinite(game.price_no_sales) && game.price_no_sales >= 0 && game.price_no_sales <= priceLimit &&
+      Number.isFinite(reviewCount(game)) && reviewCount(game) >= 1 && reviewCount(game) <= reviewLimit &&
+      Number.isFinite(game.avg_playtime_forever) && game.avg_playtime_forever > 0 && game.avg_playtime_forever <= playtimeLimit &&
+      Number.isFinite(positiveReviewPercent(game)) && positiveReviewPercent(game) >= 0 && positiveReviewPercent(game) <= sentimentLimit);
     const shuffle = d3.shuffler(d3.randomLcg(0.314159));
     const sample = (indie: boolean) => {
       const group = eligibleGames.filter((game) => isIndie(game) === indie);
@@ -46,12 +52,7 @@
     };
     return [...sample(true), ...sample(false)].map((game) => ({ game }));
   });
-  const positiveReviewPercent = (game: SteamGame) => game.positive_reviews / reviewCount(game) * 100;
   const maxReviews = $derived(d3.max(sampledPoints, ({ game }) => reviewCount(game)) ?? 1);
-  const priceLimit = 100;
-  const reviewLimit = 100_000;
-  const playtimeLimit = 166.7 * 60;
-  const sentimentLimit = 100;
   type PlotZoom = { x: [number, number]; y: [number, number] };
   let reviewsZoom = $state<PlotZoom | null>(null);
   let playtimeZoom = $state<PlotZoom | null>(null);
@@ -118,8 +119,16 @@
   const playtimeTicks = $derived(playtimeY.ticks(5));
 
   const meetsReviewThreshold = (game: SteamGame) => reviewCount(game) >= minimumReviews;
+  // All panels use the intersection of their visible domains, including zoom.
+  const withinPlot = (x: number, y: number) => Number.isFinite(x) && Number.isFinite(y) &&
+    x >= -1e-8 && x <= plotWidth + 1e-8 && y >= -1e-8 && y <= plotHeight + 1e-8;
+  const visibleInAllPlots = (game: SteamGame) =>
+    withinPlot(reviewsX(game.price_no_sales), reviewsY(reviewCount(game))) &&
+    withinPlot(playtimePriceX(game.price_no_sales), playtimeY(game.avg_playtime_forever)) &&
+    withinPlot(reviewCountX(reviewCount(game)), sentimentY(positiveReviewPercent(game)));
   const rangePoints = $derived(sampledPoints.filter(({ game }) =>
-    meetsReviewThreshold(game) && game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice && matchesGameType(game)));
+    meetsReviewThreshold(game) && game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice &&
+    matchesGameType(game) && visibleInAllPlots(game)));
   function setMinimumReviews(value: number) {
     if (!Number.isFinite(value)) return;
     minimumReviews = Math.round(Math.max(0, Math.min(value, thresholdMax)));
@@ -155,7 +164,8 @@
     const position = chart === 'reviews' ? reviewsY(reviewCount(game))
       : chart === 'playtime' ? playtimeY(game.avg_playtime_forever)
       : sentimentY(positiveReviewPercent(game));
-    return Math.max(0, Math.min(plotHeight - 60, position - 52));
+    // Keep a clear gap above the point, even at the edge of the graph.
+    return position - 60 - 12;
   };
 
   const isSelected = (game: SteamGame) => selectedPoint?.game.app_id === game.app_id;
@@ -170,17 +180,14 @@
   };
   // Draw the selected game last so nearby points cannot cover it.
   const orderedPoints = $derived([...rangePoints].sort((a, b) => Number(isSelected(a.game)) - Number(isSelected(b.game))));
-  const inPlot = (game: SteamGame, sx: d3.ScaleLinear<number, number>, sy: d3.ScaleLinear<number, number>, value: number) =>
-    sx(game.price_no_sales) >= -1e-8 && sx(game.price_no_sales) <= plotWidth + 1e-8 && sy(value) >= -1e-8 && sy(value) <= plotHeight + 1e-8;
-  const reviewPoints = $derived(orderedPoints.filter(({ game }) => reviewCount(game) <= reviewLimit && inPlot(game, reviewsX, reviewsY, reviewCount(game))));
-  const playtimePoints = $derived(orderedPoints.filter(({ game }) => game.avg_playtime_forever <= playtimeLimit && inPlot(game, playtimePriceX, playtimeY, game.avg_playtime_forever)));
+  // Use exactly the same games for points, hexbins, and linked selection.
+  const reviewPoints = $derived(orderedPoints);
+  const playtimePoints = $derived(orderedPoints);
   const plotTooltipX = (chart: 'reviews' | 'playtime') => selectedPoint
-    ? Math.min(Math.max((chart === 'reviews' ? reviewsX : playtimePriceX)(selectedPoint.game.price_no_sales) + 10, 0), Math.max(0, plotWidth - tooltipWidth)) : 0;
-  const sentimentPoints = $derived(orderedPoints.filter(({ game }) =>
-    reviewCountX(reviewCount(game)) >= -1e-8 && reviewCountX(reviewCount(game)) <= plotWidth + 1e-8 &&
-    sentimentY(positiveReviewPercent(game)) >= -1e-8 && sentimentY(positiveReviewPercent(game)) <= plotHeight + 1e-8));
+    ? (chart === 'reviews' ? reviewsX : playtimePriceX)(selectedPoint.game.price_no_sales) + 12 : 0;
+  const sentimentPoints = $derived(orderedPoints);
   const sentimentTooltipX = $derived(selectedPoint
-    ? Math.min(Math.max(reviewCountX(reviewCount(selectedPoint.game)) + 10, 0), Math.max(0, plotWidth - tooltipWidth)) : 0);
+    ? reviewCountX(reviewCount(selectedPoint.game)) + 12 : 0);
   type ProjectedPoint = { x: number; y: number; yValue: number; indie: boolean };
   const sentimentPositions = $derived(sentimentPoints.map(({ game }) => ({
     x: reviewCountX(reviewCount(game)), y: sentimentY(positiveReviewPercent(game)), yValue: positiveReviewPercent(game), indie: isIndie(game)
@@ -359,6 +366,7 @@
     <span class="point-count">{rangePoints.length.toLocaleString()} of {sampledPoints.length.toLocaleString()} games</span>
   </div>
 
+  <p class="selection-help">All plots use the same games. A game must meet the limits of every plot and filters; zooming any plot filters the shared set across all plots.</p>
   <p class="selection-help">{#if hexbinMode}Each hexagon groups nearby games. Darker hexagons contain more games. Each row uses a shared count scale. Hover over a hexagon for counts and averages.{:else}Click a point to compare that game across all plots. Click it again or clear the selection to deselect.{/if}</p>
   <p class="selection-help">All three plots use the same sample of 40% of eligible indie games and 40% of eligible non-indie games.</p>
   <p class="selection-help">Scroll over either panel to zoom both panels in that row.</p>
@@ -377,10 +385,10 @@
   {/if}
 
   {#if sampledPoints.length === 0}
-    <p>No games have valid data for any plot.</p>
+    <p>No games meet the data requirements and limits of all three plots.</p>
   {:else}
     {#if rangePoints.length === 0}
-      <p role="status">No games match the selected game type and minimum review count.</p>
+      <p role="status">No games match all plot ranges and filters. Reset zoom or adjust the filters.</p>
     {/if}
     <div class="charts">
       <section class="chart-row" aria-labelledby={`${chartId}-reviews-heading`}>
@@ -409,11 +417,11 @@
                     <circle
                       cx={reviewsX(point.game.price_no_sales)}
                       cy={reviewsY(reviewCount(point.game))}
-                      r={isSelected(point.game) ? 7 : 4}
+                      r={isSelected(point.game) ? 4 : 2.5}
                       fill={color(point.game)}
                       opacity={selectedPoint ? isSelected(point.game) ? 1 : 0.12 : 0.75}
                       stroke={isSelected(point.game) ? '#172033' : 'white'}
-                      stroke-width={isSelected(point.game) ? 2 : 0.7}
+                      stroke-width={isSelected(point.game) ? 1 : 0.3}
                       role="button"
                       tabindex="0"
                       aria-label={`Select ${point.game.name}, ${priceLabel(point.game)}`}
@@ -471,11 +479,11 @@
                     <circle
                       cx={playtimePriceX(point.game.price_no_sales)}
                       cy={playtimeY(point.game.avg_playtime_forever)}
-                      r={isSelected(point.game) ? 7 : 4}
+                      r={isSelected(point.game) ? 4 : 2.5}
                       fill={color(point.game)}
                       opacity={selectedPoint ? isSelected(point.game) ? 1 : 0.12 : 0.75}
                       stroke={isSelected(point.game) ? '#172033' : 'white'}
-                      stroke-width={isSelected(point.game) ? 2 : 0.7}
+                      stroke-width={isSelected(point.game) ? 1 : 0.3}
                       role="button"
                       tabindex="0"
                       aria-label={`Select ${point.game.name}, ${priceLabel(point.game)}`}
@@ -533,11 +541,11 @@
                     <circle
                       cx={reviewCountX(reviewCount(point.game))}
                       cy={sentimentY(positiveReviewPercent(point.game))}
-                      r={isSelected(point.game) ? 7 : 4}
+                      r={isSelected(point.game) ? 4 : 2.5}
                       fill={color(point.game)}
                       opacity={selectedPoint ? isSelected(point.game) ? 1 : 0.12 : 0.75}
                       stroke={isSelected(point.game) ? '#172033' : 'white'}
-                      stroke-width={isSelected(point.game) ? 2 : 0.7}
+                      stroke-width={isSelected(point.game) ? 1 : 0.3}
                       role="button"
                       tabindex="0"
                       aria-label={`Select ${point.game.name}, ${priceLabel(point.game)}`}
@@ -599,8 +607,12 @@
   {/if}
   <section class="analysis" aria-label="Scatterplot analysis">
     <h3>Analysis</h3>
-    <!-- Replace this paragraph with your analysis. Add more <p> elements as needed. -->
-    <p>Write your analysis here.</p>
+    <p>Plot 1: Indie games are more concentrated at lower price ranges, but both gropus show substantial variation in review counts. We can see that some low priced indie 
+      games achieve review counts comparable to more expensive non-indie tities.<br/>
+      Plot 2: Non-indie games cover wider price range, but higher prices do not always correspond o higher playtime. Low priced games can provide gameplay durations comparable to more expensive titles.
+     At the lower price ranges, indie games seems to have larger playtime variability.  <br/>
+      Plot 3:  Both indie and non-indie games satisfy high positive review percentages. Games with higher review count tend to cluster towards higher positive review. 
+      Indie games can achieve strong popularity and player satisfaction despite leaning towards lower costs.</p>
   </section>
 </section>
 
@@ -645,7 +657,10 @@
   .chart-row { min-width: 0; }
   .chart-row h3 { margin: 12px 0 0; color: #243247; font-size: 1rem; text-align: center; }
   .chart-pair { display: grid; grid-template-columns: repeat(2, minmax(280px, 1fr)); column-gap: 12px; overflow-x: auto; }
-  svg { display: block; width: 100%; height: auto; font-family: inherit; }
+  .chart-pair:has(.tooltip) { overflow: visible; }
+  svg { display: block; width: 100%; height: auto; font-family: inherit; overflow: visible; }
+  .chart-row:has(.tooltip) { position: relative; z-index: 1; }
+  .chart-pair > svg:has(.tooltip) { position: relative; z-index: 2; }
   .chart-pair > svg { transform-box: border-box; transition: transform 504ms ease; }
   .chart-pair.merged > svg { transform: translateX(calc(50% + 6px)); }
   .chart-pair.merged > svg.non-indie { transform: translateX(calc(-50% - 6px)); }
