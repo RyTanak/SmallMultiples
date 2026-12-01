@@ -186,7 +186,14 @@
             {#each row.cells as cell, columnIndex}
               <g>
                 <title>{`${row.genre}, ${cell.label}. Indie: ${cell.indie === null ? 'No data' : percent(cell.indie)}. Non-indie: ${cell.nonIndie === null ? 'No data' : percent(cell.nonIndie)}. Difference: ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}.`}</title>
-                <rect x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" fill={cell.delta === null ? '#e5e7eb' : differenceColor(cell.delta)} />
+                <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
+                  x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3"
+                  fill={cell.delta === null ? '#e5e7eb' : differenceColor(cell.delta)}
+                  role="button" tabindex={merged ? 0 : -1}
+                  aria-label={`${row.genre}, ${cell.label}: indie minus non-indie ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}`}
+                  aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
+                  onclick={() => { if (merged) selectedCell = { rowIndex, columnIndex }; }}
+                  onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && merged) { event.preventDefault(); selectedCell = { rowIndex, columnIndex }; } }} />
                 <text x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.delta !== null && Math.abs(cell.delta) / differenceLimit > 0.65 ? 'white' : '#172033'}>{cell.delta === null ? '?' : percentagePoints(cell.delta)}</text>
               </g>
             {/each}
@@ -199,7 +206,7 @@
       </div>
     </div>
   {/if}
-  {#if selectedCellInfo && !merged}
+  {#if selectedCellInfo}
     <aside class="cell-details" aria-live="polite">
       <div class="cell-details-heading">
         <div>
@@ -266,6 +273,10 @@
   .heatmap-panel rect[role="button"] { cursor: pointer; }
   .heatmap-panel rect[role="button"]:focus-visible { outline: 2px solid #172033; outline-offset: 2px; }
   .heatmap-panel rect[role="button"].selected { stroke: #172033; stroke-width: 2; }
+  .difference-panel rect[role="button"] { cursor: pointer; }
+  .difference-panel rect[role="button"]:focus-visible { outline: 2px solid #172033; outline-offset: 2px; }
+  .difference-panel rect[role="button"].selected { stroke: #172033; stroke-width: 2; }
+  .difference-panel text { pointer-events: none; }
   .cell-details { margin-top: 16px; padding: 12px; border: 1px solid #94a3b8; border-radius: 6px; }
   .cell-details-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .cell-details h3 { margin: 0; text-align: left; }

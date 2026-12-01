@@ -249,10 +249,16 @@
     playtime: (value) => `${(value / 60).toFixed(1)} hours`,
     sentiment: (value) => `${value.toFixed(1)}%`
   };
+  const categoryTotals = $derived({
+    indie: rangePoints.filter(({ game }) => isIndie(game)).length,
+    nonIndie: rangePoints.filter(({ game }) => !isIndie(game)).length
+  });
   function binSummary(chart: Chart, bin: Hexbin, indie: boolean) {
     const count = indie ? bin.indie : bin.nonIndie;
-    const average = (indie ? bin.indieSum : bin.nonIndieSum) / count;
-    return `${indie ? 'Indie' : 'Non-indie'}: ${count.toLocaleString()} ${count === 1 ? 'game' : 'games'}, avg. ${formatBinAverage[chart](average)}`;
+    const total = indie ? categoryTotals.indie : categoryTotals.nonIndie;
+    const share = d3.format('.2~%')(total > 0 ? count / total : 0);
+    const average = count > 0 ? (indie ? bin.indieSum : bin.nonIndieSum) / count : 0;
+    return `${indie ? 'Indie' : 'Non-indie'}: ${share}, avg. ${formatBinAverage[chart](average)}`;
   }
   const hexHalfWidth = hexStepX / 2;
   const leftHexHalf = `0,${-hexRadius} 0,${hexRadius} ${-hexHalfWidth},${hexRadius / 2} ${-hexHalfWidth},${-hexRadius / 2}`;
@@ -300,13 +306,13 @@
   {#if hoveredBin?.chart === chart && bins.includes(hoveredBin.bin) && (merged ? !group.indie : group.indie === hoveredBin.indie)}
     {@const bin = hoveredBin.bin}
     {@const shared = merged && bin.indie > 0 && bin.nonIndie > 0}
-    {@const width = 230}
+    {@const width = 260}
     {@const height = shared ? 60 : 42}
     {@const x = Math.max(0, Math.min(bin.x + hexRadius + 4, plotWidth - width))}
     {@const y = Math.max(0, Math.min(bin.y - height - 4, plotHeight - height))}
     <g class="tooltip" transform={`translate(${x} ${y})`}>
       <rect {width} {height} rx="4" />
-      <text x="9" y="17">Games in cell</text>
+      <text x="9" y="17">Share of visible category</text>
       <text x="9" y="34">{binSummary(chart, bin, shared || hoveredBin.indie)}</text>
       {#if shared}<text x="9" y="51">{binSummary(chart, bin, false)}</text>{/if}
     </g>
