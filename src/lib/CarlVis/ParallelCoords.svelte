@@ -2,10 +2,10 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number };
+  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number };
   type Dimension = 'price' | 'medianPlaytime' | 'genre' | 'reviews' | 'sentiment';
 
-  let { games, width = 760, height = 500 }: Props = $props();
+  let { games, width = 760, height = 500, messageIndex = 0 }: Props = $props();
 
   // Raise this value to show fewer games, or lower it to include more.
   const MIN_TOTAL_REVIEWS = 10_000;
@@ -17,6 +17,10 @@
     genre: 'Genre',
     reviews: 'Reviews',
     sentiment: 'Positive sentiment'
+  };
+  const annotationTexts = {
+    price: 'Price range from $0 to $30',
+    sentiment: 'Positive sentiment from 80% to 100%'
   };
   const margin = { top: 62, right: 34, bottom: 28, left: 34 };
   const innerHeight = $derived(height - margin.top - margin.bottom);
@@ -36,7 +40,7 @@
   const genreDomain = $derived(
     [...new Set(subset.map(primaryGenre))].sort((a, b) => a.localeCompare(b))
   );
-  const maxPrice = $derived(Math.max(1, d3.max(subset, (game) => game.price_no_sales) ?? 1));
+  const maxPrice = $derived(Math.max(30, d3.max(subset, (game) => game.price_no_sales) ?? 1));
   const maxPlaytime = $derived(Math.max(1, d3.max(subset, (game) => hours(game.median_playtime)) ?? 1));
   const maxReviews = $derived(Math.max(1, d3.max(subset, totalReviews) ?? MIN_TOTAL_REVIEWS));
   const priceScale = $derived(
@@ -149,6 +153,24 @@
       {/each}
     {/each}
 
+    {#if messageIndex === 1}
+      {@const priceAxisX = xScale('price') ?? 0}
+      {@const priceTop = tickY('price', 30)}
+      {@const priceBottom = tickY('price', 0)}
+      <g class="annotation" aria-label="Price range from zero to thirty dollars">
+        <path class="annotation-bracket" d={`M ${priceAxisX - 8} ${priceTop} H ${priceAxisX - 18} V ${priceBottom} H ${priceAxisX - 8}`} />
+        <text class="annotation-label" x={priceAxisX - 24} y={(priceTop + priceBottom) / 2} text-anchor="end">{annotationTexts.price}</text>
+      </g>
+    {:else if messageIndex === 2}
+      {@const sentimentAxisX = xScale('sentiment') ?? 0}
+      {@const sentimentTop = tickY('sentiment', 1)}
+      {@const sentimentBottom = tickY('sentiment', 0.8)}
+      <g class="annotation" aria-label="Positive sentiment range from eighty to one hundred percent">
+        <path class="annotation-bracket" d={`M ${sentimentAxisX + 8} ${sentimentTop} H ${sentimentAxisX + 18} V ${sentimentBottom} H ${sentimentAxisX + 8}`} />
+        <text class="annotation-label" x={sentimentAxisX + 24} y={(sentimentTop + sentimentBottom) / 2}>{annotationTexts.sentiment}</text>
+      </g>
+    {/if}
+
     {#each subset as game (game.app_id)}
       <path
         d={pathFor(game)}
@@ -241,6 +263,19 @@
   .axis-label {
     font-size: 11px;
     font-weight: 650;
+  }
+
+  .annotation-bracket {
+    fill: none;
+    opacity: 1;
+    stroke: #dc2626;
+    stroke-width: 3;
+  }
+
+  .annotation-label {
+    fill: #b91c1c;
+    font-size: 12px;
+    font-weight: 700;
   }
 
   path {
