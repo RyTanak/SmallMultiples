@@ -535,11 +535,11 @@
 
   .world-instructions {
     position: absolute;
-    top: 2rem;
+    top: clamp(1rem, 2vw, 2rem);
     left: 50%;
     transform: translateX(-50%);
     color: #1e3a8a;
-    font-size: 1.1rem;
+    font-size: clamp(0.8rem, 1.1vw, 1.1rem);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -557,8 +557,8 @@
   .npc {
     position: absolute;
     bottom: calc(18% + 0.35rem);
-    width: 5rem;
-    height: 5rem;
+    width: clamp(3rem, 4.167vw, 5rem);
+    height: clamp(3rem, 4.167vw, 5rem);
     transform: translate(-50%, 50%);
     border-radius: 50%;
   }
@@ -576,7 +576,7 @@
     background: #f97316;
     box-shadow: 0 0 0 0.35rem #ffedd5, 0 0.35rem 0.5rem #9a341c66;
     color: #fff;
-    font-size: 1.25rem;
+    font-size: clamp(0.9rem, 1.04vw, 1.25rem);
     font-weight: 700;
   }
 
@@ -587,20 +587,20 @@
 
   .npc-prompt {
     position: absolute;
-    bottom: calc(100% + 5rem);
+    bottom: calc(100% + clamp(2rem, 4.167vw, 5rem));
     left: 50%;
     box-sizing: border-box;
     display: grid;
     place-items: center;
     width: min(90vw, 100rem);
-    min-height: 20rem;
-    padding: 4rem;
+    min-height: clamp(10rem, 16.667vw, 20rem);
+    padding: clamp(1.5rem, 3.333vw, 4rem);
     transform: translateX(-50%);
-    border-radius: 5rem;
+    border-radius: clamp(2rem, 4.167vw, 5rem);
     background: #fff;
     box-shadow: 0 2rem 4rem #1e3a8a33;
     color: #1e3a8a;
-    font-size: 4rem;
+    font-size: clamp(2rem, 3.333vw, 4rem);
     font-weight: 700;
     line-height: 1.15;
     text-align: center;
@@ -614,10 +614,10 @@
 
   .npc-prompt::after {
     position: absolute;
-    bottom: -2.4rem;
+    bottom: clamp(-2.4rem, -4vw, -1.2rem);
     left: 50%;
-    width: 4.8rem;
-    height: 4.8rem;
+    width: clamp(2.4rem, 4vw, 4.8rem);
+    height: clamp(2.4rem, 4vw, 4.8rem);
     transform: translateX(-50%) rotate(45deg);
     background: #fff;
     content: "";
@@ -634,15 +634,15 @@
     bottom: calc(18% + 0.35rem);
     display: grid;
     place-items: center;
-    width: 6rem;
-    height: 6rem;
+    width: clamp(3.75rem, 5vw, 6rem);
+    height: clamp(3.75rem, 5vw, 6rem);
     transform: translate(-50%, 50%);
     border: 0.35rem solid #ede9fe;
     border-radius: 0.75rem;
     background: #7c3aed;
     box-shadow: 0 0.35rem 0.5rem #4c1d9566;
     color: #fff;
-    font-size: 2rem;
+    font-size: clamp(1.25rem, 1.667vw, 2rem);
     font-weight: 700;
   }
 
@@ -750,9 +750,9 @@
     position: relative;
     box-sizing: border-box;
     min-height: calc(100vh - 75px);
-    padding: 0 10rem 24rem;
+    padding: 0 clamp(2rem, 10.417vw, 10rem) clamp(16rem, 25vw, 24rem);
     overflow-x: hidden;
-    scroll-padding-bottom: 24rem;
+    scroll-padding-bottom: clamp(16rem, 25vw, 24rem);
   }
 
   .visualization-speech-bubble {
