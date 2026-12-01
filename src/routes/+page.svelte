@@ -353,7 +353,9 @@
   <main class="visualization-view" aria-label={visualizationTitles[activeVisualization]}>
     <div class="npc-prompt visualization-speech-bubble" aria-live="polite">
       <span>{visualizationSpeechBubbles[activeVisualization][visualizationMessageIndex]}</span>
-      <span>Press <kbd>Space</kbd> to continue.</span>
+      <span>
+        Press <kbd>Space</kbd> to {visualizationMessageIndex === 2 ? "exit the visualization" : "continue"}.
+      </span>
     </div>
     <div class="visualization-heading">
       <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
@@ -592,17 +594,19 @@
     box-sizing: border-box;
     display: grid;
     place-items: center;
-    width: min(90vw, 100rem);
-    min-height: clamp(10rem, 16.667vw, 20rem);
-    padding: clamp(1.5rem, 3.333vw, 4rem);
+    width: max-content;
+    max-width: min(90vw, 100rem);
+    min-height: 0;
+    gap: clamp(0.25rem, 0.4vw, 0.4rem);
+    padding: clamp(0.5rem, 1vw, 1rem) clamp(0.75rem, 1.5vw, 1.5rem);
     transform: translateX(-50%);
     border-radius: clamp(2rem, 4.167vw, 5rem);
     background: #fff;
     box-shadow: 0 2rem 4rem #1e3a8a33;
     color: #1e3a8a;
-    font-size: clamp(2rem, 3.333vw, 4rem);
+    font-size: clamp(0.9rem, 1.25vw, 1.5rem);
     font-weight: 700;
-    line-height: 1.15;
+    line-height: 1.05;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -614,10 +618,10 @@
 
   .npc-prompt::after {
     position: absolute;
-    bottom: clamp(-2.4rem, -4vw, -1.2rem);
+    bottom: clamp(-1rem, -2vw, -0.6rem);
     left: 50%;
-    width: clamp(2.4rem, 4vw, 4.8rem);
-    height: clamp(2.4rem, 4vw, 4.8rem);
+    width: clamp(1.2rem, 2vw, 2.4rem);
+    height: clamp(1.2rem, 2vw, 2.4rem);
     transform: translateX(-50%) rotate(45deg);
     background: #fff;
     content: "";
