@@ -92,22 +92,95 @@
   const plotWidth = width - margin.left - margin.right; const plotHeight = height - margin.top - margin.bottom;
   const columnWidth = plotWidth / ALL_COMPANIES.length; const rowHeight = plotHeight / 6;
   const maxRadius = Math.min(rowHeight * 0.34, columnWidth * 0.3); const minRadius = 6;
+  const minimumRadiusFor = (radius: number) => minRadius * radius / maxRadius;
   let selectedKeys = $state<string[]>([]); let replacementSlot = $state(0);
   let hoveredKey = $state<string | null>(null); let showFormulas = $state(false);
   let searchSelection = $state<Glyph | null>(null);
   const selected = $derived(searchSelection ? [searchSelection] : selectedKeys.map((key) => summaryByKey.get(key)).filter((value): value is Glyph => value !== undefined));
   const hasMatches = $derived(subset.length > 0);
-  const radiusFor = (glyph: Glyph, key: MetricKey, radius = maxRadius) => {
+  const radiusFor = (glyph: Glyph, key: MetricKey, radius = maxRadius, minimumRadius = minimumRadiusFor(radius)) => {
     const value = glyph.metrics[key]; const scale = scales[key];
     if (value === null || !scale.usable) return null;
     const normalized = Math.max(0, Math.min(1, (value - scale.low) / (scale.high - scale.low)));
-    return minRadius + normalized * (radius - minRadius);
+    return minimumRadius + normalized * (radius - minimumRadius);
   };
-  const pointsFor = (glyph: Glyph, radius = maxRadius) => METRICS.map((metric, index) => {
-    const pointRadius = radiusFor(glyph, metric.key, radius); if (pointRadius === null) return null;
-    const angle = (-90 + index * 72) * Math.PI / 180;
-    return `${Math.cos(angle) * pointRadius},${Math.sin(angle) * pointRadius}`;
-  }).filter((point): point is string => point !== null).join(' ');
+  const starVerticesFromRadii = (outerRadii: (number | null)[], radius: number, minimumRadius = minimumRadiusFor(radius)) => {
+    const validRadii = outerRadii.filter((value): value is number => value !== null);
+    if (validRadii.length < 3) return [];
+    const innerRadius = Math.min(radius * 0.42, Math.min(...validRadii) * 0.7);
+    return outerRadii.flatMap((outerRadius, index) => {
+      const outer = outerRadius ?? minimumRadius;
+      const outerAngle = (-90 + index * 72) * Math.PI / 180;
+      const innerAngle = (-90 + index * 72 + 36) * Math.PI / 180;
+      return [
+        { x: Math.cos(outerAngle) * outer, y: Math.sin(outerAngle) * outer },
+        { x: Math.cos(innerAngle) * innerRadius, y: Math.sin(innerAngle) * innerRadius },
+      ];
+    });
+  };
+  const pointInsidePolygon = (x: number, y: number, vertices: { x: number; y: number }[]) => {
+    let inside = false;
+    for (let vertexIndex = 0, previousIndex = vertices.length - 1; vertexIndex < vertices.length; previousIndex = vertexIndex++) {
+      const vertex = vertices[vertexIndex]; const previousVertex = vertices[previousIndex];
+      const crossesRay = (vertex.y > y) !== (previousVertex.y > y) && x < ((previousVertex.x - vertex.x) * (y - vertex.y)) / (previousVertex.y - vertex.y) + vertex.x;
+      if (crossesRay) inside = !inside;
+    }
+    return inside;
+  };
+  const starPixelsFromRadii = (outerRadii: (number | null)[], radius: number, minimumRadius = minimumRadiusFor(radius)) => {
+    const vertices = starVerticesFromRadii(outerRadii, radius, minimumRadius);
+    if (!vertices.length) return [];
+    const pixelSize = Math.max(2.5, radius / 9);
+    const minimumX = Math.floor((Math.min(...vertices.map((vertex) => vertex.x)) - pixelSize) / pixelSize) * pixelSize;
+    const maximumX = Math.ceil((Math.max(...vertices.map((vertex) => vertex.x)) + pixelSize) / pixelSize) * pixelSize;
+    const minimumY = Math.floor((Math.min(...vertices.map((vertex) => vertex.y)) - pixelSize) / pixelSize) * pixelSize;
+    const maximumY = Math.ceil((Math.max(...vertices.map((vertex) => vertex.y)) + pixelSize) / pixelSize) * pixelSize;
+    const pixels: { x: number; y: number; size: number }[] = [];
+    for (let pixelX = minimumX; pixelX <= maximumX; pixelX += pixelSize) {
+      for (let pixelY = minimumY; pixelY <= maximumY; pixelY += pixelSize) {
+        if (pointInsidePolygon(pixelX + pixelSize / 2, pixelY + pixelSize / 2, vertices)) pixels.push({ x: pixelX, y: pixelY, size: pixelSize });
+      }
+    }
+    return pixels;
+  };
+  const starPixelsFor = (glyph: Glyph, radius = maxRadius) => {
+    const minimumRadius = minimumRadiusFor(radius);
+    return starPixelsFromRadii(METRICS.map((metric) => radiusFor(glyph, metric.key, radius, minimumRadius)), radius, minimumRadius);
+  };
+  const starBorderPixelsFor = (pixels: { x: number; y: number; size: number }[]) => {
+    if (!pixels.length) return [];
+    const pixelSize = pixels[0].size;
+    const occupied = new Set(pixels.map((pixel) => `${pixel.x}|${pixel.y}`));
+    const borderKeys = new Set<string>();
+    const borderPixels: { x: number; y: number; size: number }[] = [];
+    const neighborOffsets = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (const pixel of pixels) {
+      for (const [horizontalOffset, verticalOffset] of neighborOffsets) {
+        const borderX = pixel.x + horizontalOffset * pixelSize;
+        const borderY = pixel.y + verticalOffset * pixelSize;
+        const borderKey = `${borderX}|${borderY}`;
+        if (!occupied.has(borderKey) && !borderKeys.has(borderKey)) {
+          borderKeys.add(borderKey);
+          borderPixels.push({ x: borderX, y: borderY, size: pixelSize });
+        }
+      }
+    }
+    return borderPixels;
+  };
+  const referenceStarPixels = starPixelsFromRadii([48, 48, 48, 48, 48], 48);
+  const referenceBorderPixels = starBorderPixelsFor(referenceStarPixels);
+  const starEyesFor = (radius = maxRadius) => {
+    const faceRadius = radius;
+    const eyeWidth = Math.max(2, faceRadius * 0.12);
+    const eyeHeight = Math.max(3, faceRadius * 0.22);
+    const eyeBorder = Math.max(0.45, faceRadius * 0.0125);
+    const eyeY = -faceRadius * 0.1;
+    const eyeOffset = faceRadius * 0.22;
+    return [
+      { x: -eyeOffset - eyeWidth / 2, y: eyeY, width: eyeWidth, height: eyeHeight, border: eyeBorder, angle: 0 },
+      { x: eyeOffset - eyeWidth / 2, y: eyeY, width: eyeWidth, height: eyeHeight, border: eyeBorder, angle: 0 },
+    ];
+  };
   const isSelected = (key: string) => selectedKeys.includes(key);
   const activate = (glyph: Glyph) => {
     searchSelection = null;
@@ -172,10 +245,12 @@
           {#if index === AAA_COMPANIES.length - 1}<line class='group-divider' x1={x + columnWidth / 2} x2={x + columnWidth / 2} y1={margin.top - 12} y2={margin.top + plotHeight + 12} />{/if}
         {/each}
         {#each summaries as glyph}
-          {@const index = ALL_COMPANIES.indexOf(glyph.company)}{@const x = companyX(index)}{@const y = slotY(glyph.slot, glyph.slotCount)}{@const key = glyph.key}{@const points = pointsFor(glyph)}
+          {@const index = ALL_COMPANIES.indexOf(glyph.company)}{@const x = companyX(index)}{@const y = slotY(glyph.slot, glyph.slotCount)}{@const key = glyph.key}{@const pixels = starPixelsFor(glyph)}{@const borderPixels = starBorderPixelsFor(pixels)}
           <g class:active={isSelected(key) || hoveredKey === key} class:dimmed={selectedKeys.length > 0 && !isSelected(key)}>
             <title>{glyph.game.name}, {glyph.company}, {formatDate(glyph.game)}</title>
-            {#if points.split(' ').length >= 3}<polygon class={`glyph ${glyph.group?.toLowerCase() ?? 'unclassified'}`} points={points} transform={`translate(${x} ${y})`} />{/if}
+            <g transform={`translate(${x} ${y})`}>
+              {#if pixels.length >= 3}{#each borderPixels as pixel}<rect class='glyph-border-pixel' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each pixels as pixel}<rect class={`glyph-pixel ${glyph.group?.toLowerCase() ?? 'unclassified'}`} x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each starEyesFor() as eye}<rect class='star-eye-border' x={eye.x - eye.border} y={eye.y - eye.border} width={eye.width + eye.border * 2} height={eye.height + eye.border * 2} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} /><rect class='star-eye' x={eye.x} y={eye.y} width={eye.width} height={eye.height} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} />{/each}{/if}
+            </g>
             {#each METRICS as metric, metricIndex}{@const radius = radiusFor(glyph, metric.key)}{#if radius !== null}{@const angle = (-90 + metricIndex * 72) * Math.PI / 180}<circle class='vertex' cx={x + Math.cos(angle) * radius} cy={y + Math.sin(angle) * radius} r='1.8' />{/if}{/each}
             <rect class='hit-target' x={x - columnWidth * 0.42} y={y - rowHeight / 2} width={columnWidth * 0.84} height={rowHeight} tabindex='0' role='button' aria-pressed={isSelected(key)} aria-label={glyph.game.name + ', ' + glyph.company + ', game slot ' + (glyph.slot + 1)} onclick={() => activate(glyph)} onkeydown={(event) => onKeydown(event, glyph)} onmouseenter={() => hoveredKey = key} onmouseleave={() => hoveredKey = null} onfocus={() => hoveredKey = key} onblur={() => hoveredKey = null} />
           </g>
@@ -185,7 +260,7 @@
       <button class='reference-trigger' type='button' aria-expanded={showFormulas} aria-controls='glyph-formulas' onclick={toggleFormulaReference}>
         <span class='reference-heading'>Glyph metrics</span>
         <svg viewBox='0 0 280 215' role='img' aria-label='Reference glyph with metric labels'>
-          <polygon class='reference-polygon' points='105,35 153,70 135,126 75,126 57,70' />
+          <g transform='translate(105 82)'>{#each referenceBorderPixels as pixel}<rect class='reference-border-pixel' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each referenceStarPixels as pixel}<rect class='reference-pixel' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}<rect class='reference-eye-border' x='-18.5' y='-15.5' width='9' height='18' /><rect class='reference-eye-border' x='9.5' y='-15.5' width='9' height='18' /><rect class='reference-eye' x='-18' y='-15' width='8' height='17' /><rect class='reference-eye' x='10' y='-15' width='8' height='17' /></g>
           <circle class='reference-point' cx='105' cy='35' r='3.5' /><circle class='reference-point' cx='153' cy='70' r='3.5' /><circle class='reference-point' cx='135' cy='126' r='3.5' /><circle class='reference-point' cx='75' cy='126' r='3.5' /><circle class='reference-point' cx='57' cy='70' r='3.5' />
           <text class='reference-label' x='105' y='19' text-anchor='middle'>Playtime Skew</text><text class='reference-label' x='164' y='68'>Disconnect</text><text class='reference-label' x='144' y='146'>Value</text><text class='reference-label' x='66' y='146' text-anchor='end'>DLC</text><text class='reference-label' x='45' y='68' text-anchor='end'>Discount</text>
         </svg>
@@ -193,31 +268,16 @@
       </button>
       {#if showFormulas}<div id='glyph-formulas' class='formula-window' aria-live='polite'><p><strong>Playtime Skew:</strong> average / median playtime * 100.</p><p><strong>Disconnect:</strong> 100 - (metacritic - positive review share).</p><p><strong>Value:</strong> median playtime / base price.</p><p><strong>DLC:</strong> reported downloadable content count.</p><p><strong>Discount:</strong> current discount percentage.</p></div>{/if}
     </div></div>
-    <div class='exploration-panel' aria-labelledby='exploration-title'>
-      <h3 id='exploration-title'>Explore a game</h3>
-      <p>Search every game in the dataset by title. The closest matches update as you type.</p>
-      <label class='search-label' for='game-search'>Game title</label>
-      <input id='game-search' class='game-search' type='search' bind:value={searchQuery} placeholder='Search game titles...' autocomplete='off' />
-      {#if searchQuery.trim()}
-        <div class='search-results' aria-live='polite'>
-          {#if searchMatches.length}
-            {#each searchMatches as game}
-              <button class='search-result' type='button' onclick={() => selectSearchGlyph(game)}><span>{game.name}</span><small>{companyForGame(game)} · {formatNumber(totalReviews(game), 0)} reviews</small></button>
-            {/each}
-          {:else}<p class='search-empty'>No matching games found.</p>{/if}
-        </div>
-      {/if}
-    </div>
     <div class='legend' aria-label='Company group legend'><span class='legend-item'><span class='swatch aaa'></span> AAA</span><span class='legend-item'><span class='swatch indie'></span> Indie</span><span>Click or focus a glyph to select it. Two selections open a comparison.</span></div>
     <div class='selection-status' aria-live='polite'>{#if selected.length === 0}No games selected.{:else if selected.length === 1}Selected {selected[0].game.name} from {selected[0].company}.{:else}Comparing {selected[0].game.name} and {selected[1].game.name}.{/if}</div>
     {#snippet gameDetail(glyph: Glyph, enlarged = false)}
       {@const game = glyph.game}
       <article class:enlarged-detail={enlarged} class='game-detail'>
         {#if enlarged}
-          {@const points = pointsFor(glyph, 90)}
+          {@const pixels = starPixelsFor(glyph, 90)}{@const borderPixels = starBorderPixelsFor(pixels)}
           <svg class='detail-glyph' viewBox='-110 -110 220 220' role='img' aria-label='Enlarged metric glyph'>
-            {#if points.split(' ').length >= 3}<polygon class={`glyph ${glyph.group?.toLowerCase() ?? 'unclassified'}`} points={points} />{/if}
-            {#each METRICS as metric, metricIndex}{@const radius = radiusFor(glyph, metric.key, 90)}{#if radius !== null}{@const angle = (-90 + metricIndex * 72) * Math.PI / 180}<circle class='vertex' cx={Math.cos(angle) * radius} cy={Math.sin(angle) * radius} r='3' />{/if}{/each}
+            {#if pixels.length >= 3}{#each borderPixels as pixel}<rect class='glyph-border-pixel' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each pixels as pixel}<rect class={`glyph-pixel ${glyph.group?.toLowerCase() ?? 'unclassified'}`} x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each starEyesFor(90) as eye}<rect class='star-eye-border' x={eye.x - eye.border} y={eye.y - eye.border} width={eye.width + eye.border * 2} height={eye.height + eye.border * 2} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} /><rect class='star-eye' x={eye.x} y={eye.y} width={eye.width} height={eye.height} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} />{/each}{/if}
+            {#each METRICS as metric, metricIndex}{@const radius = radiusFor(glyph, metric.key, 90, minimumRadiusFor(90))}{#if radius !== null}{@const angle = (-90 + metricIndex * 72) * Math.PI / 180}<circle class='vertex' cx={Math.cos(angle) * radius} cy={Math.sin(angle) * radius} r='3' />{/if}{/each}
           </svg>
         {/if}
         <h4>{game.name}</h4>
@@ -233,11 +293,26 @@
     {:else if selected.length === 2}
       <aside class='details comparison' aria-labelledby='comparison-heading'><div class='details-heading-row'><div><h3 id='comparison-heading'>Glyph comparison</h3><p>Selected games are shown side by side using the same metric scales.</p></div><button class='clear-button' type='button' onclick={clearSelection}>Clear comparison</button></div><div class='comparison-grid'>{@render gameDetail(selected[0], true)}{@render gameDetail(selected[1], true)}</div></aside>
     {/if}
+    <div class='exploration-panel' aria-labelledby='exploration-title'>
+      <h3 id='exploration-title'>Explore a game</h3>
+      <p>Search every game in the dataset by title. The closest matches update as you type.</p>
+      <label class='search-label' for='game-search'>Game title</label>
+      <input id='game-search' class='game-search' type='search' bind:value={searchQuery} placeholder='Search game titles...' autocomplete='off' />
+      {#if searchQuery.trim()}
+        <div class='search-results' aria-live='polite'>
+          {#if searchMatches.length}
+            {#each searchMatches as game}
+              <button class='search-result' type='button' onclick={() => selectSearchGlyph(game)}><span>{game.name}</span><small>{companyForGame(game)} · {formatNumber(totalReviews(game), 0)} reviews</small></button>
+            {/each}
+          {:else}<p class='search-empty'>No matching games found.</p>{/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 </section>
 
 <style>
-  .glyphs{min-width:0}h2{margin-bottom:.2rem}.subtitle,.details p,.legend,.selection-status{color:#64748b;font-size:.82rem}svg{display:block;max-width:100%;height:auto;overflow:visible}.axis-label,.group-label{fill:#475569;font-size:11px;font-weight:600}.tick-label,.company-label{fill:#64748b;font-size:10px}.company-label{font-weight:600}.company-label.aaa,.aaa-group{fill:#075985}.company-label.indie,.indie-group{fill:#9a3412}.column-guide,.row-guide{stroke:#e2e8f0;stroke-width:1}.group-divider{stroke:#64748b;stroke-width:2}.glyph{fill-opacity:.65;stroke:#1e293b;stroke-width:1.25;transition:opacity 120ms ease,stroke-width 120ms ease}.glyph.aaa{fill:#0284c7}.glyph.indie{fill:#ea580c}.vertex{fill:#fff;stroke:#1e293b;stroke-width:1;pointer-events:none}.hit-target{fill:transparent;cursor:pointer;outline:none}g.active .glyph{fill-opacity:.9;stroke-width:2.5}g.active .hit-target:focus{stroke:#0f172a;stroke-width:2;stroke-dasharray:3 2}g.dimmed{opacity:.25}
-  .legend{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:.45rem}.legend-item{display:inline-flex;align-items:center;gap:.3rem}.swatch{width:.75rem;height:.75rem;border:1px solid #1e293b;display:inline-block}.swatch.aaa{background:#0284c7}.swatch.indie{background:#ea580c}.visual-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,18rem);gap:1rem;align-items:start}.chart-panel{min-width:0;overflow:visible}.chart-panel svg{width:100%;max-width:100%;height:auto}.reference-panel{min-width:0;padding:.65rem;border:1px solid #e2e8f0;background:#fff}.reference-trigger{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left}.reference-trigger:focus-visible{outline:2px solid #0f172a;outline-offset:3px}.reference-heading{display:block;margin-bottom:.3rem;color:#0f172a;font-size:.9rem;font-weight:700}.reference-trigger svg{display:block;width:100%;height:auto}.reference-polygon{fill:#dbeafe;stroke:#1e293b;stroke-width:2}.reference-point{fill:#0284c7;stroke:#fff;stroke-width:2}.reference-label{fill:#475569;font-size:10px}.reference-hint{display:block;margin-top:.25rem;color:#64748b;font-size:.75rem}.formula-window{margin-top:.55rem;padding:.5rem;border-top:1px solid #e2e8f0;color:#475569;font-size:.72rem}.formula-window p{margin:.25rem 0}.formula-window strong{color:#0f172a}
+  .glyphs{min-width:0}h2{margin-bottom:.2rem}.subtitle,.details p,.legend,.selection-status{color:#64748b;font-size:.82rem}svg{display:block;max-width:100%;height:auto;overflow:visible}.axis-label,.group-label{fill:#475569;font-size:11px;font-weight:600}.tick-label,.company-label{fill:#64748b;font-size:10px}.company-label{font-weight:600}.company-label.aaa,.aaa-group{fill:#075985}.company-label.indie,.indie-group{fill:#9a3412}.column-guide,.row-guide{stroke:#e2e8f0;stroke-width:1}.group-divider{stroke:#64748b;stroke-width:2}.glyph-border-pixel{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.glyph-pixel{fill-opacity:.72;shape-rendering:crispEdges;transition:opacity 120ms ease}.glyph-pixel.aaa{fill:#0284c7}.glyph-pixel.indie{fill:#ea580c}.star-eye-border{fill:#94a3b8;shape-rendering:crispEdges;pointer-events:none}.star-eye{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.vertex{fill:#fff;stroke:#1e293b;stroke-width:1;pointer-events:none}.hit-target{fill:transparent;cursor:pointer;outline:none}g.active .glyph-pixel{fill-opacity:.95}g.active .hit-target:focus{stroke:#0f172a;stroke-width:2;stroke-dasharray:3 2}g.dimmed{opacity:.25}
+  .legend{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:.45rem}.legend-item{display:inline-flex;align-items:center;gap:.3rem}.swatch{width:.75rem;height:.75rem;border:1px solid #1e293b;display:inline-block}.swatch.aaa{background:#0284c7}.swatch.indie{background:#ea580c}.visual-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,18rem);gap:1rem;align-items:start}.chart-panel{min-width:0;overflow:visible}.chart-panel svg{width:100%;max-width:100%;height:auto}.reference-panel{min-width:0;padding:.65rem;border:1px solid #e2e8f0;background:#fff}.reference-trigger{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left}.reference-trigger:focus-visible{outline:2px solid #0f172a;outline-offset:3px}.reference-heading{display:block;margin-bottom:.3rem;color:#0f172a;font-size:.9rem;font-weight:700}.reference-trigger svg{display:block;width:100%;height:auto}.reference-border-pixel{fill:#0f172a;shape-rendering:crispEdges}.reference-pixel{fill:#dbeafe;shape-rendering:crispEdges}.reference-point{fill:#0284c7;stroke:#fff;stroke-width:2}.reference-eye-border{fill:#94a3b8;shape-rendering:crispEdges}.reference-eye{fill:#0f172a;shape-rendering:crispEdges}.reference-label{fill:#475569;font-size:10px}.reference-hint{display:block;margin-top:.25rem;color:#64748b;font-size:.75rem}.formula-window{margin-top:.55rem;padding:.5rem;border-top:1px solid #e2e8f0;color:#475569;font-size:.72rem}.formula-window p{margin:.25rem 0}.formula-window strong{color:#0f172a}
   .selection-status{margin-top:.6rem}.exploration-panel{margin-top:.85rem;padding:.75rem;border:1px solid #e2e8f0;background:#f8fafc}.exploration-panel h3{margin:0;color:#0f172a}.exploration-panel p{margin:.2rem 0 .55rem;color:#64748b;font-size:.82rem}.search-label{display:block;margin-bottom:.25rem;color:#334155;font-size:.78rem;font-weight:600}.game-search{box-sizing:border-box;width:100%;padding:.5rem .6rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;font:inherit}.game-search:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.search-results{display:grid;gap:.35rem;margin-top:.5rem}.search-result{display:flex;justify-content:space-between;gap:1rem;width:100%;padding:.45rem .55rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;text-align:left;cursor:pointer}.search-result:hover,.search-result:focus-visible{border-color:#475569;background:#f1f5f9}.search-result small{color:#64748b}.search-empty{margin:0!important}.details{margin-top:.75rem;padding:.65rem .8rem;border-left:3px solid #94a3b8;background:#f8fafc;min-height:4rem}.details h3{margin:0;color:#0f172a}.details p{margin:.2rem 0 .55rem}.details-heading-row{display:flex;justify-content:space-between;gap:1rem;align-items:start}.clear-button{flex:none;padding:.35rem .55rem;border:1px solid #94a3b8;background:#fff;color:#334155;cursor:pointer}.clear-button:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.game-detail{display:grid;gap:.12rem;padding:.5rem;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:.78rem}.game-detail h4{margin:0 0 .15rem;color:#0f172a;font-size:.88rem}.detail-meta{color:#64748b}.detail-glyph{width:210px;height:210px;margin:0 auto .25rem}.empty-state{padding:1rem;background:#f8fafc;color:#64748b}@media(max-width:760px){.visual-row{grid-template-columns:1fr}.reference-panel{max-width:22rem}.comparison-grid{grid-template-columns:1fr}.details-heading-row{flex-direction:column}}
 </style>
