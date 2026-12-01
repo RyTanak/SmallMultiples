@@ -24,6 +24,8 @@
   let showIntro = $state(true);
   let transitionPhase = $state<"idle" | "pixelating" | "revealing">("idle");
   let activeVisualization = $state<number | null>(null);
+  let visualizationBubble = $state<HTMLElement>();
+  let visualizationBubbleHeight = $state(0);
   let visualizationMessageIndex = $state(0);
   let activeQuiz = $state(false);
   let explorationComplete = $state(false);
@@ -126,6 +128,21 @@
     playerPosition = Math.max(40, container.clientWidth / 2);
     worldOffset = playerPosition - 80;
     centerWorldOnPlayer();
+  });
+
+  $effect(() => {
+    const bubble = visualizationBubble;
+    if (activeVisualization === null || !bubble) {
+      visualizationBubbleHeight = 0;
+      return;
+    }
+
+    const updateBubbleHeight = () => (visualizationBubbleHeight = bubble.offsetHeight);
+    const observer = new ResizeObserver(updateBubbleHeight);
+    observer.observe(bubble);
+    updateBubbleHeight();
+
+    return () => observer.disconnect();
   });
 
   onMount(() => {
@@ -350,8 +367,12 @@
   {:else if loadError}
     <p role="alert">Could not load the March 2025 dataset: {loadError}</p>
   {:else if activeVisualization !== null}
-  <main class="visualization-view" aria-label={visualizationTitles[activeVisualization]}>
-    <div class="npc-prompt visualization-speech-bubble" aria-live="polite">
+  <main
+    class="visualization-view"
+    aria-label={visualizationTitles[activeVisualization]}
+    style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
+  >
+    <div class="npc-prompt visualization-speech-bubble" bind:this={visualizationBubble} aria-live="polite">
       <span>{visualizationSpeechBubbles[activeVisualization][visualizationMessageIndex]}</span>
       <span>
         Press <kbd>Space</kbd> to {visualizationMessageIndex === 2 ? "exit the visualization" : "continue"}.
@@ -754,9 +775,9 @@
     position: relative;
     box-sizing: border-box;
     min-height: calc(100vh - 75px);
-    padding: 0 clamp(2rem, 10.417vw, 10rem) clamp(16rem, 25vw, 24rem);
+    padding: 0 clamp(2rem, 10.417vw, 10rem) var(--visualization-bubble-space, 2rem);
     overflow-x: hidden;
-    scroll-padding-bottom: clamp(16rem, 25vw, 24rem);
+    scroll-padding-bottom: var(--visualization-bubble-space, 2rem);
   }
 
   .visualization-speech-bubble {
