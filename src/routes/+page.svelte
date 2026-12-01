@@ -27,6 +27,8 @@
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationMessageIndex = $state(0);
+  let npc7TutorialFilter = $state<"all" | "indie" | "aaa" | "value">("all");
+  let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
   let explorationComplete = $state(false);
   let quizAnswer = $state("");
@@ -36,7 +38,8 @@
 
   const baseNpcPositions = [440, 860, 1280, 1700, 2120, 2540, 2960];
   const baseQuizPosition = 3340;
-  const introSpeechBubble = "I just thought about how Undertale and Fallout New Vegas had the same amount of sales, but their budgets were so different. How do indie games compete with so many less resources? I must consult the village elders!";
+  const introSpeechBubble =
+    "I just thought about how Undertale and Fallout New Vegas had the same amount of sales, but their budgets were so different. How do indie games compete with so many less resources? I must consult the village elders!";
   const npcSpeechBubbles = [
     "NPC 1 speech goes here.",
     "NPC 2 speech goes here.",
@@ -44,7 +47,7 @@
     "NPC 4 speech goes here.",
     "NPC 5 speech goes here.",
     "NPC 6 speech goes here.",
-    "NPC 7 speech goes here.",
+    "You've been looking at the macro view of the gaming industry for quite a while now. Why don't we zoom in to compare individual companies and games and see what patterns emerge.",
   ];
   const visualizationTitles = [
     "Parallel coordinates",
@@ -55,23 +58,69 @@
     "Developer success",
     "Game glyphs",
   ];
+  const npc7Dialogues = [
+    'Here, blue represents AAA companies and orange represents indie companies. Each "Super Star" is a game by the company in its column, with them ordered top to bottom by popularity.',
+    'Take a look at the "Glyph metrics" on the right.',
+    "Playtime Skew is how much the average player plays compared to the median player. Disconnect is the difference between critic and fan ratings. Value is how much playtime you get per dollar. DLC is the number of DLCs a game has. Discount is the percentage by which the game is discounted.",
+    'Try clicking on a "Super Star".',
+    "Now you can see each game more clearly and the exact numbers.",
+    'Try clicking on another "Super Star".',
+    "Now you can more easily compare two games.",
+    'Click on both "Super Stars" to deselect them.',
+    "Now that you have got the hang of the controls, let me point out some patterns to you.",
+    "Notice how long the Disconnect arms are. This is due to having a low critic score while being highly rated by fans. This suggests that while indie games lack the polish to earn a high critic score, the games themselves are no less enjoyable than AAA titles.",
+    "Taking a look at AAA companies now, they are more extreme with their monetization, with games offering more DLCs and discounts. While this means players could get a good deal on their purchase, they should expect to pay more than just the box price for all of the game's content.",
+    "Even though indie games are typically much shorter than AAA games, they end up having similar value thanks to the cheaper price point of indies. This fact plays to the indies' advantage, as a shorter, cheaper game has a lower barrier to entry for players, and players can worry less about how much value they are getting.",
+    "Of course, there are caveats and outliers to the patterns I have mentioned. Feel free to explore those yourself and press space once you are ready to leave.",
+  ];
   const visualizationSpeechBubbles = [
-    ["Parallel coordinates message 1.", "Parallel coordinates message 2.", "Parallel coordinates message 3."],
-    ["Price, playtime, and reviews message 1.", "Price, playtime, and reviews message 2.", "Price, playtime, and reviews message 3."],
-    ["Price trends message 1.", "Price trends message 2.", "Price trends message 3."],
-    ["Genre and platform heatmap message 1.", "Genre and platform heatmap message 2.", "Genre and platform heatmap message 3."],
-    ["Genre review sentiment message 1.", "Genre review sentiment message 2.", "Genre review sentiment message 3."],
-    ["Developer success message 1.", "Developer success message 2.", "Developer success message 3."],
-    ["Game glyphs message 1.", "Game glyphs message 2.", "Game glyphs message 3."],
+    [
+      "Parallel coordinates message 1.",
+      "Parallel coordinates message 2.",
+      "Parallel coordinates message 3.",
+    ],
+    [
+      "Price, playtime, and reviews message 1.",
+      "Price, playtime, and reviews message 2.",
+      "Price, playtime, and reviews message 3.",
+    ],
+    [
+      "Price trends message 1.",
+      "Price trends message 2.",
+      "Price trends message 3.",
+    ],
+    [
+      "Genre and platform heatmap message 1.",
+      "Genre and platform heatmap message 2.",
+      "Genre and platform heatmap message 3.",
+    ],
+    [
+      "Genre review sentiment message 1.",
+      "Genre review sentiment message 2.",
+      "Genre review sentiment message 3.",
+    ],
+    [
+      "Developer success message 1.",
+      "Developer success message 2.",
+      "Developer success message 3.",
+    ],
+    [
+      "Game glyphs message 1.",
+      "Game glyphs message 2.",
+      "Game glyphs message 3.",
+    ],
   ];
   const PLAYER_SPEED = 240;
   const WORLD_TRACK_WIDTH = 7000;
   const WORLD_MAX_POSITION = 3480;
   const COLLISION_DISTANCE = 52;
-  const npcPositions = $derived(baseNpcPositions.map((position) => position + worldOffset));
+  const npcPositions = $derived(
+    baseNpcPositions.map((position) => position + worldOffset),
+  );
   const quizPosition = $derived(baseQuizPosition + worldOffset);
   const allNpcsInteracted = $derived(
-    interactedNpcs.length === npcPositions.length && interactedNpcs.every(Boolean)
+    interactedNpcs.length === npcPositions.length &&
+      interactedNpcs.every(Boolean),
   );
 
   const centerWorldOnPlayer = () => {
@@ -80,7 +129,7 @@
       if (!container) return;
 
       container.scrollTo({
-        left: Math.max(0, playerPosition - (container.clientWidth / 2)),
+        left: Math.max(0, playerPosition - container.clientWidth / 2),
         behavior: "auto",
       });
     });
@@ -137,7 +186,8 @@
       return;
     }
 
-    const updateBubbleHeight = () => (visualizationBubbleHeight = bubble.offsetHeight);
+    const updateBubbleHeight = () =>
+      (visualizationBubbleHeight = bubble.offsetHeight);
     const observer = new ResizeObserver(updateBubbleHeight);
     observer.observe(bubble);
     updateBubbleHeight();
@@ -157,47 +207,57 @@
     };
 
     const movePlayer = (timestamp: number) => {
-      if (showIntro || transitionPhase !== "idle" || activeVisualization !== null || activeQuiz || explorationComplete || heldKeys.size === 0) {
+      if (
+        showIntro ||
+        transitionPhase !== "idle" ||
+        activeVisualization !== null ||
+        activeQuiz ||
+        explorationComplete ||
+        heldKeys.size === 0
+      ) {
         stopMovement();
         return;
       }
 
-      const elapsedSeconds = previousTimestamp === null
-        ? 0
-        : Math.min((timestamp - previousTimestamp) / 1000, 0.05);
+      const elapsedSeconds =
+        previousTimestamp === null
+          ? 0
+          : Math.min((timestamp - previousTimestamp) / 1000, 0.05);
       previousTimestamp = timestamp;
       const direction = heldKeys.has("d") ? 1 : -1;
       const halfViewportWidth = (worldContainer?.clientWidth ?? 0) / 2;
       const minimumPlayerPosition = Math.max(40, halfViewportWidth);
       const maximumPlayerPosition = Math.min(
         WORLD_MAX_POSITION + worldOffset,
-        WORLD_TRACK_WIDTH - halfViewportWidth
+        WORLD_TRACK_WIDTH - halfViewportWidth,
       );
       const nextPosition = Math.max(
         minimumPlayerPosition,
         Math.min(
           playerPosition + direction * PLAYER_SPEED * elapsedSeconds,
-          maximumPlayerPosition
-        )
+          maximumPlayerPosition,
+        ),
       );
       playerPosition = nextPosition;
 
       const reachedNpc = npcPositions.findIndex(
-        (npcPosition) => Math.abs(npcPosition - nextPosition) <= COLLISION_DISTANCE
+        (npcPosition) =>
+          Math.abs(npcPosition - nextPosition) <= COLLISION_DISTANCE,
       );
       if (reachedNpc !== -1 && !visitedNpcs[reachedNpc]) {
         visitedNpcs[reachedNpc] = true;
       }
 
       worldContainer?.scrollTo({
-        left: Math.max(0, nextPosition - (worldContainer.clientWidth / 2)),
+        left: Math.max(0, nextPosition - worldContainer.clientWidth / 2),
         behavior: "auto",
       });
       animationFrame = requestAnimationFrame(movePlayer);
     };
 
     const startMovement = () => {
-      if (animationFrame === null) animationFrame = requestAnimationFrame(movePlayer);
+      if (animationFrame === null)
+        animationFrame = requestAnimationFrame(movePlayer);
     };
 
     const handleKeydown = (event: KeyboardEvent) => {
@@ -220,15 +280,39 @@
         }
         if (activeVisualization !== null) {
           event.preventDefault();
-          if (visualizationMessageIndex < 2) {
-            visualizationMessageIndex += 1;
-          } else {
+          if (activeVisualization === 6) {
+            if (visualizationMessageIndex < 8) {
+              visualizationMessageIndex += 1;
+            } else if (visualizationMessageIndex === 8) {
+              npc7TutorialFilter = "indie";
+              visualizationMessageIndex = 9;
+              clearGlyphSelectionToken += 1;
+            } else if (visualizationMessageIndex === 9) {
+              npc7TutorialFilter = "aaa";
+              visualizationMessageIndex = 10;
+            } else if (visualizationMessageIndex === 10) {
+              npc7TutorialFilter = "value";
+              visualizationMessageIndex = 11;
+            } else if (visualizationMessageIndex === 11) {
+              npc7TutorialFilter = "all";
+              visualizationMessageIndex = 12;
+            } else if (visualizationMessageIndex === 12) {
+              transitionTo(() => {
+                activeVisualization = null;
+                visualizationMessageIndex = 0;
+                npc7TutorialFilter = "all";
+                centerWorldOnPlayer();
+              });
+            }
+            return;
+          }
+          if (visualizationMessageIndex < 2) visualizationMessageIndex += 1;
+          else
             transitionTo(() => {
               activeVisualization = null;
               visualizationMessageIndex = 0;
               centerWorldOnPlayer();
             });
-          }
           return;
         }
         if (activeQuiz || explorationComplete) {
@@ -242,10 +326,17 @@
         return;
       }
 
-      if (showIntro || activeVisualization !== null || activeQuiz || explorationComplete) return;
+      if (
+        showIntro ||
+        activeVisualization !== null ||
+        activeQuiz ||
+        explorationComplete
+      )
+        return;
 
       const nearbyNpc = npcPositions.findIndex(
-        (npcPosition) => Math.abs(npcPosition - playerPosition) <= COLLISION_DISTANCE
+        (npcPosition) =>
+          Math.abs(npcPosition - playerPosition) <= COLLISION_DISTANCE,
       );
       if (key === "e") {
         if (nearbyNpc !== -1) {
@@ -254,8 +345,13 @@
           transitionTo(() => {
             activeVisualization = nearbyNpc;
             visualizationMessageIndex = 0;
+            npc7TutorialFilter = "all";
+            clearGlyphSelectionToken += 1;
           });
-        } else if (Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE && allNpcsInteracted) {
+        } else if (
+          Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE &&
+          allNpcsInteracted
+        ) {
           event.preventDefault();
           transitionTo(() => {
             quizAnswer = "";
@@ -298,6 +394,16 @@
     };
   });
 
+  const handleGlyphSelectionChange = (count: number) => {
+    if (activeVisualization !== 6) return;
+    if (visualizationMessageIndex === 3 && count === 1)
+      visualizationMessageIndex = 4;
+    else if (visualizationMessageIndex === 5 && count === 2)
+      visualizationMessageIndex = 6;
+    else if (visualizationMessageIndex === 7 && count === 0)
+      visualizationMessageIndex = 8;
+  };
+
   const submitQuiz = (event: SubmitEvent) => {
     event.preventDefault();
     quizSubmitted = true;
@@ -312,45 +418,47 @@
   onMount(async () => {
     try {
       // Generated from games_march2025_cleaned.csv by scripts/prepare_march2025.py.
-      games = (await d3.csv(asset("/games_march2025_visualizations.csv"), (row) => ({
-        app_id: parseRequiredNumber(row.app_id),
-        name: row.name ?? "Unnamed game",
-        release_date: parseDate(row.release_date),
-        coming_soon: parseBoolean(row.coming_soon),
-        price_usd: parseRequiredNumber(row.price_usd),
-        is_free: parseBoolean(row.is_free),
-        discount_pct: parseRequiredNumber(row.discount_pct),
-        developer: row.developer ?? "Unknown developer",
-        publisher: row.publisher ?? "Unknown publisher",
-        genres: parseList(row.genres),
-        categories: parseList(row.categories),
-        tags: parseList(row.tags),
-        platforms_win: parseBoolean(row.platforms_win),
-        platforms_mac: parseBoolean(row.platforms_mac),
-        platforms_linux: parseBoolean(row.platforms_linux),
-        metacritic_score: parseNumber(row.metacritic_score),
-        recommendations: parseRequiredNumber(row.recommendations),
-        positive_reviews: parseRequiredNumber(row.positive_reviews),
-        negative_reviews: parseRequiredNumber(row.negative_reviews),
-        estimated_owners: row.estimated_owners ?? "",
-        avg_playtime_forever: parseRequiredNumber(row.avg_playtime_forever),
-        avg_playtime_2weeks: parseRequiredNumber(row.avg_playtime_2weeks),
-        median_playtime: parseRequiredNumber(row.median_playtime),
-        peak_ccu: parseRequiredNumber(row.peak_ccu),
-        required_age: parseRequiredNumber(row.required_age),
-        dlc_count: parseRequiredNumber(row.dlc_count),
-        achievements: parseRequiredNumber(row.achievements),
-        short_description: row.short_description ?? "",
-        header_image: row.header_image ?? "",
-        price_no_sales: parseRequiredNumber(row.price_no_sales),
-      }))) as SteamGame[];
+      games = (await d3.csv(
+        asset("/games_march2025_visualizations.csv"),
+        (row) => ({
+          app_id: parseRequiredNumber(row.app_id),
+          name: row.name ?? "Unnamed game",
+          release_date: parseDate(row.release_date),
+          coming_soon: parseBoolean(row.coming_soon),
+          price_usd: parseRequiredNumber(row.price_usd),
+          is_free: parseBoolean(row.is_free),
+          discount_pct: parseRequiredNumber(row.discount_pct),
+          developer: row.developer ?? "Unknown developer",
+          publisher: row.publisher ?? "Unknown publisher",
+          genres: parseList(row.genres),
+          categories: parseList(row.categories),
+          tags: parseList(row.tags),
+          platforms_win: parseBoolean(row.platforms_win),
+          platforms_mac: parseBoolean(row.platforms_mac),
+          platforms_linux: parseBoolean(row.platforms_linux),
+          metacritic_score: parseNumber(row.metacritic_score),
+          recommendations: parseRequiredNumber(row.recommendations),
+          positive_reviews: parseRequiredNumber(row.positive_reviews),
+          negative_reviews: parseRequiredNumber(row.negative_reviews),
+          estimated_owners: row.estimated_owners ?? "",
+          avg_playtime_forever: parseRequiredNumber(row.avg_playtime_forever),
+          avg_playtime_2weeks: parseRequiredNumber(row.avg_playtime_2weeks),
+          median_playtime: parseRequiredNumber(row.median_playtime),
+          peak_ccu: parseRequiredNumber(row.peak_ccu),
+          required_age: parseRequiredNumber(row.required_age),
+          dlc_count: parseRequiredNumber(row.dlc_count),
+          achievements: parseRequiredNumber(row.achievements),
+          short_description: row.short_description ?? "",
+          header_image: row.header_image ?? "",
+          price_no_sales: parseRequiredNumber(row.price_no_sales),
+        }),
+      )) as SteamGame[];
     } catch (error) {
       loadError =
         error instanceof Error ? error.message : "Unable to load game data.";
     } finally {
       loading = false;
     }
-
   });
 </script>
 
@@ -359,110 +467,202 @@
   class:screen-blurring-revealing={transitionPhase === "revealing"}
 >
   <header class="page-header">
-    <p>Steam games - March 2025 cleaned dataset</p>
-    <p class="keyboard-hint"><kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact <kbd>Space</kbd> return</p>
+    <p class="keyboard-hint">
+      <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
+      <kbd>Space</kbd> return
+    </p>
   </header>
   {#if loading}
     <p role="status">Loading game data...</p>
   {:else if loadError}
     <p role="alert">Could not load the March 2025 dataset: {loadError}</p>
   {:else if activeVisualization !== null}
-  <main
-    class="visualization-view"
-    aria-label={visualizationTitles[activeVisualization]}
-    style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
-  >
-    <div class="npc-prompt visualization-speech-bubble" bind:this={visualizationBubble} aria-live="polite">
-      <span>{visualizationSpeechBubbles[activeVisualization][visualizationMessageIndex]}</span>
-      <span>
-        Press <kbd>Space</kbd> to {visualizationMessageIndex === 2 ? "exit the visualization" : "continue"}.
-      </span>
-    </div>
-    <div class="visualization-heading">
-      <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
-      <h1>{visualizationTitles[activeVisualization]}</h1>
-      <p>Message {visualizationMessageIndex + 1} of 3</p>
-    </div>
-    {#if activeVisualization === 0}
-      <ParallelCoords {games} messageIndex={visualizationMessageIndex} />
-    {:else if activeVisualization === 1}
-      <PLPScatter {games} />
-    {:else if activeVisualization === 2}
-      <PriceTrend {games} />
-    {:else if activeVisualization === 3}
-      <GPHeatmap {games} />
-    {:else if activeVisualization === 4}
-      <SplitGenreReviews {games} />
-    {:else if activeVisualization === 5}
-      <DeveloperSuccess {games} />
-    {:else}
-      <Glyphs {games} />
-    {/if}
-  </main>
-  {:else if activeQuiz}
-    <main class="quiz-view" aria-labelledby="quiz-title">
-    <div class="quiz-card">
-      <p class="quiz-kicker">Final challenge</p>
-      <h1 id="quiz-title">Placeholder Quiz</h1>
-      <form onsubmit={submitQuiz}>
-        <fieldset>
-          <legend>Which answer should you choose?</legend>
-          <label><input type="radio" name="quiz-answer" value="A" bind:group={quizAnswer} /> A. Exploration</label>
-          <label><input type="radio" name="quiz-answer" value="B" bind:group={quizAnswer} /> B. Resting</label>
-          <label><input type="radio" name="quiz-answer" value="C" bind:group={quizAnswer} /> C. Returning</label>
-          <label><input type="radio" name="quiz-answer" value="D" bind:group={quizAnswer} /> D. None of the above</label>
-        </fieldset>
-        <button type="submit" disabled={!quizAnswer}>Submit answer</button>
-        {#if quizSubmitted && quizAnswer !== "A"}
-          <p class="quiz-feedback" role="alert">That answer is not correct. Try again.</p>
-        {/if}
-      </form>
-      <p class="quiz-return">Press <kbd>Space</kbd> to return to the character world.</p>
-    </div>
-    </main>
-  {:else if explorationComplete}
-    <main class="visualization-view exploration-view" aria-labelledby="exploration-title">
-    <div class="visualization-heading">
-      <p>Quiz complete</p>
-      <h1 id="exploration-title">Exploration</h1>
-      <p>Placeholder visualization unlocked.</p>
-      <p>Press <kbd>Space</kbd> to return to the character world.</p>
-    </div>
-    <div class="exploration-placeholder">Exploration</div>
-    </main>
-  {:else}
-    <main class="world-view" bind:this={worldContainer} aria-label="Character world">
-    <div class="world-track">
-      <div class="world-instructions">Talk to every NPC, then reach the square and press <kbd>E</kbd> to take the quiz.</div>
-      <div class="ground"></div>
-      <div class="player" style={`left: ${playerPosition}px`} aria-label="Player character">
-        {#if showIntro}
-          <div class="npc-prompt player-prompt" aria-live="polite">
-            <span>{introSpeechBubble}</span>
-            <span>Press <kbd>Space</kbd> to begin.</span>
-          </div>
+    <main
+      class="visualization-view"
+      aria-label={visualizationTitles[activeVisualization]}
+      style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
+    >
+      <div
+        class="npc-prompt visualization-speech-bubble"
+        bind:this={visualizationBubble}
+        aria-live="polite"
+      >
+        <span>
+          {activeVisualization === 6
+            ? npc7Dialogues[visualizationMessageIndex]
+            : visualizationSpeechBubbles[activeVisualization][
+                visualizationMessageIndex
+              ]}
+        </span>
+        {#if activeVisualization !== 6 || visualizationMessageIndex === 0}
+          <span>
+            Press <kbd>Space</kbd> to {activeVisualization === 6
+              ? "continue"
+              : visualizationMessageIndex === 2
+                ? "exit the visualization"
+                : "continue"}.
+          </span>
         {/if}
       </div>
-      {#each npcPositions as position, index}
-        <div class="npc" class:visited={visitedNpcs[index]} style={`left: ${position}px`} aria-label={`NPC ${index + 1}: ${visualizationTitles[index]}`}>
-          <span>{index + 1}</span>
-          {#if Math.abs(position - playerPosition) <= COLLISION_DISTANCE}
-            <div class="npc-prompt" aria-label={`${npcSpeechBubbles[index]} Press E to open visualization`}>
-              <span>{npcSpeechBubbles[index]}</span>
-              <span>Press <kbd>E</kbd> to open visualization.</span>
+      <div class="visualization-heading">
+        <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
+        <h1>{visualizationTitles[activeVisualization]}</h1>
+        <p>
+          Message {visualizationMessageIndex + 1} of {activeVisualization === 6
+            ? npc7Dialogues.length
+            : 3}
+        </p>
+      </div>
+      {#if activeVisualization === 0}
+        <ParallelCoords {games} messageIndex={visualizationMessageIndex} />
+      {:else if activeVisualization === 1}
+        <PLPScatter {games} />
+      {:else if activeVisualization === 2}
+        <PriceTrend {games} />
+      {:else if activeVisualization === 3}
+        <GPHeatmap {games} />
+      {:else if activeVisualization === 4}
+        <SplitGenreReviews {games} />
+      {:else if activeVisualization === 5}
+        <DeveloperSuccess {games} />
+      {:else}
+        <Glyphs
+          {games}
+          interactionEnabled={activeVisualization === 6 && [3, 5, 7, 9, 10, 11, 12].includes(visualizationMessageIndex)}
+          tutorialFilter={activeVisualization === 6 ? npc7TutorialFilter : "all"}
+          clearSelectionToken={clearGlyphSelectionToken}
+          onSelectionChange={handleGlyphSelectionChange}
+        />
+      {/if}
+    </main>
+  {:else if activeQuiz}
+    <main class="quiz-view" aria-labelledby="quiz-title">
+      <div class="quiz-card">
+        <p class="quiz-kicker">Final challenge</p>
+        <h1 id="quiz-title">Placeholder Quiz</h1>
+        <form onsubmit={submitQuiz}>
+          <fieldset>
+            <legend>Which answer should you choose?</legend>
+            <label>
+              <input
+                type="radio"
+                name="quiz-answer"
+                value="A"
+                bind:group={quizAnswer}
+              /> A. Exploration
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="quiz-answer"
+                value="B"
+                bind:group={quizAnswer}
+              /> B. Resting
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="quiz-answer"
+                value="C"
+                bind:group={quizAnswer}
+              /> C. Returning
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="quiz-answer"
+                value="D"
+                bind:group={quizAnswer}
+              /> D. None of the above
+            </label>
+          </fieldset>
+          <button type="submit" disabled={!quizAnswer}>Submit answer</button>
+          {#if quizSubmitted && quizAnswer !== "A"}
+            <p class="quiz-feedback" role="alert">
+              That answer is not correct. Try again.
+            </p>
+          {/if}
+        </form>
+        <p class="quiz-return">
+          Press <kbd>Space</kbd> to return to the character world.
+        </p>
+      </div>
+    </main>
+  {:else if explorationComplete}
+    <main
+      class="visualization-view exploration-view"
+      aria-labelledby="exploration-title"
+    >
+      <div class="visualization-heading">
+        <p>Quiz complete</p>
+        <h1 id="exploration-title">Exploration</h1>
+        <p>Placeholder visualization unlocked.</p>
+        <p>Press <kbd>Space</kbd> to return to the character world.</p>
+      </div>
+      <div class="exploration-placeholder">Exploration</div>
+    </main>
+  {:else}
+    <main
+      class="world-view"
+      bind:this={worldContainer}
+      aria-label="Character world"
+    >
+      <div class="world-track">
+        <div class="world-instructions">
+          Talk to every NPC, then reach the square and press <kbd>E</kbd> to take
+          the quiz.
+        </div>
+        <div class="ground"></div>
+        <div
+          class="player"
+          style={`left: ${playerPosition}px`}
+          aria-label="Player character"
+        >
+          {#if showIntro}
+            <div class="npc-prompt player-prompt" aria-live="polite">
+              <span>{introSpeechBubble}</span>
+              <span>Press <kbd>Space</kbd> to begin.</span>
             </div>
           {/if}
         </div>
-      {/each}
-      <div class="quiz-square" style={`left: ${quizPosition}px`} aria-label="Final quiz">
-        <span>?</span>
-        {#if Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE}
-          <div class="npc-prompt" aria-label={allNpcsInteracted ? "Press E to take the quiz" : "Talk to all NPCs first"}>
-            {#if allNpcsInteracted}Press <kbd>E</kbd> to quiz{:else}Talk to all NPCs first{/if}
+        {#each npcPositions as position, index}
+          <div
+            class="npc"
+            class:visited={visitedNpcs[index]}
+            style={`left: ${position}px`}
+            aria-label={`NPC ${index + 1}: ${visualizationTitles[index]}`}
+          >
+            <span>{index + 1}</span>
+            {#if Math.abs(position - playerPosition) <= COLLISION_DISTANCE}
+              <div
+                class="npc-prompt"
+                aria-label={`${npcSpeechBubbles[index]} Press E to open visualization`}
+              >
+                <span>{npcSpeechBubbles[index]}</span>
+                <span>Press <kbd>E</kbd> to open visualization.</span>
+              </div>
+            {/if}
           </div>
-        {/if}
+        {/each}
+        <div
+          class="quiz-square"
+          style={`left: ${quizPosition}px`}
+          aria-label="Final quiz"
+        >
+          <span>?</span>
+          {#if Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE}
+            <div
+              class="npc-prompt"
+              aria-label={allNpcsInteracted
+                ? "Press E to take the quiz"
+                : "Talk to all NPCs first"}
+            >
+              {#if allNpcsInteracted}Press <kbd>E</kbd> to quiz{:else}Talk to
+                all NPCs first{/if}
+            </div>
+          {/if}
+        </div>
       </div>
-    </div>
     </main>
   {/if}
 </div>
@@ -589,7 +789,9 @@
   .player {
     z-index: 2;
     background: #2563eb;
-    box-shadow: 0 0 0 0.35rem #dbeafe, 0 0.35rem 0.5rem #1e3a8a66;
+    box-shadow:
+      0 0 0 0.35rem #dbeafe,
+      0 0.35rem 0.5rem #1e3a8a66;
     will-change: left;
   }
 
@@ -597,7 +799,9 @@
     display: grid;
     place-items: center;
     background: #f97316;
-    box-shadow: 0 0 0 0.35rem #ffedd5, 0 0.35rem 0.5rem #9a341c66;
+    box-shadow:
+      0 0 0 0.35rem #ffedd5,
+      0 0.35rem 0.5rem #9a341c66;
     color: #fff;
     font-size: clamp(0.9rem, 1.04vw, 1.25rem);
     font-weight: 700;
@@ -605,7 +809,9 @@
 
   .npc.visited {
     background: #16a34a;
-    box-shadow: 0 0 0 0.35rem #dcfce7, 0 0.35rem 0.5rem #16653466;
+    box-shadow:
+      0 0 0 0.35rem #dcfce7,
+      0 0.35rem 0.5rem #16653466;
   }
 
   .npc-prompt {
@@ -775,7 +981,8 @@
     position: relative;
     box-sizing: border-box;
     min-height: calc(100vh - 75px);
-    padding: 0 clamp(2rem, 10.417vw, 10rem) var(--visualization-bubble-space, 2rem);
+    padding: 0 clamp(2rem, 10.417vw, 10rem)
+      var(--visualization-bubble-space, 2rem);
     overflow-x: hidden;
     scroll-padding-bottom: var(--visualization-bubble-space, 2rem);
   }
@@ -788,7 +995,7 @@
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
-}
+  }
 
   .visualization-heading {
     margin-bottom: 1rem;
@@ -810,11 +1017,13 @@
     }
 
     .npc.visited {
-    background: #16a34a;
-    box-shadow: 0 0 0 0.35rem #dcfce7, 0 0.35rem 0.5rem #16653466;
-  }
+      background: #16a34a;
+      box-shadow:
+        0 0 0 0.35rem #dcfce7,
+        0 0.35rem 0.5rem #16653466;
+    }
 
-  .visualization-view {
+    .visualization-view {
       padding-inline: 1rem;
     }
   }

@@ -1,7 +1,14 @@
-<script lang='ts'>
+﻿<script lang='ts'>
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[] };
+  type TutorialFilter = 'all' | 'indie' | 'aaa' | 'value';
+  type Props = {
+    games: SteamGame[];
+    interactionEnabled?: boolean;
+    tutorialFilter?: TutorialFilter;
+    clearSelectionToken?: number;
+    onSelectionChange?: (count: number) => void;
+  };
   type Group = 'AAA' | 'Indie';
   type MetricKey = 'playtimeSkew' | 'criticDisconnect' | 'value' | 'dlc' | 'discount';
   type Metric = { key: MetricKey; label: string; shortLabel: string };
@@ -9,7 +16,13 @@
   type Glyph = { key: string; company: string; group: Group | null; game: SteamGame; metrics: MetricValues; slot: number; slotCount: number };
   type Scale = { low: number; high: number; usable: boolean };
 
-  let { games }: Props = $props();
+  let {
+    games,
+    interactionEnabled = true,
+    tutorialFilter = 'all',
+    clearSelectionToken = 0,
+    onSelectionChange = () => {},
+  }: Props = $props();
   const AAA_COMPANIES = ['CAPCOM', 'FromSoftware', 'Ubisoft Montreal', 'DICE', 'Bethesda Game Studios', 'Larian Studios', 'Valve'];
   const INDIE_COMPANIES = ['Facepunch Studios', 'Klei Entertainment', 'Unknown Worlds Entertainment', 'Maddy Makes Games / Extremely OK Games', 'Hopoo Games', 'Supergiant Games', 'Scott Cawthon'];
   const GROUPS: { name: Group; companies: string[] }[] = [{ name: 'AAA', companies: AAA_COMPANIES }, { name: 'Indie', companies: INDIE_COMPANIES }];
@@ -98,6 +111,13 @@
   let searchSelection = $state<Glyph | null>(null);
   const selected = $derived(searchSelection ? [searchSelection] : selectedKeys.map((key) => summaryByKey.get(key)).filter((value): value is Glyph => value !== undefined));
   const hasMatches = $derived(subset.length > 0);
+  const tutorialValueGames = new Set(['Don\'t Starve', 'Risk of Rain 2', 'Subnautica', 'Resident Evil 4', 'Sekiro', 'Counter-Strike: Source']);
+  const isTutorialHighlighted = (glyph: Glyph) => {
+    if (tutorialFilter === 'all') return true;
+    if (tutorialFilter === 'indie') return ['Facepunch Studios', 'Klei Entertainment', 'Hopoo Games', 'Scott Cawthon'].includes(glyph.company);
+    if (tutorialFilter === 'aaa') return ['CAPCOM', 'Ubisoft Montreal'].includes(glyph.company);
+    return tutorialValueGames.has(glyph.game.name);
+  };
   const radiusFor = (glyph: Glyph, key: MetricKey, radius = maxRadius, minimumRadius = minimumRadiusFor(radius)) => {
     const value = glyph.metrics[key]; const scale = scales[key];
     if (value === null || !scale.usable) return null;
@@ -183,17 +203,34 @@
   };
   const isSelected = (key: string) => selectedKeys.includes(key);
   const activate = (glyph: Glyph) => {
+    if (!interactionEnabled || !isTutorialHighlighted(glyph)) return;
     searchSelection = null;
     const existingIndex = selectedKeys.indexOf(glyph.key);
-    if (existingIndex >= 0) { selectedKeys = selectedKeys.filter((key) => key !== glyph.key); return; }
-    if (selectedKeys.length < 2) { selectedKeys = [...selectedKeys, glyph.key]; return; }
+    if (existingIndex >= 0) {
+      selectedKeys = selectedKeys.filter((key) => key !== glyph.key);
+      onSelectionChange(selectedKeys.length);
+      return;
+    }
+    if (selectedKeys.length < 2) {
+      selectedKeys = [...selectedKeys, glyph.key];
+      onSelectionChange(selectedKeys.length);
+      return;
+    }
     const nextKeys = [...selectedKeys]; nextKeys[replacementSlot] = glyph.key;
     selectedKeys = nextKeys; replacementSlot = replacementSlot === 0 ? 1 : 0;
+    onSelectionChange(selectedKeys.length);
   };
   const onKeydown = (event: KeyboardEvent, glyph: Glyph) => {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(glyph); }
+    if (event.key === 'Enter' && interactionEnabled && isTutorialHighlighted(glyph)) { event.preventDefault(); activate(glyph); }
   };
-  const clearSelection = () => { selectedKeys = []; replacementSlot = 0; searchSelection = null; };
+  const clearSelection = () => { selectedKeys = []; replacementSlot = 0; searchSelection = null; onSelectionChange(0); };
+  $effect(() => {
+    if (clearSelectionToken > 0) {
+      selectedKeys = [];
+      replacementSlot = 0;
+      searchSelection = null;
+    }
+  });
   const toggleFormulaReference = () => { showFormulas = !showFormulas; };
   const companyX = (index: number) => margin.left + index * columnWidth + columnWidth / 2;
   const slotY = (slot: number, slotCount = 6) => margin.top + (6 - slotCount + slot) * rowHeight + rowHeight / 2;
@@ -230,8 +267,6 @@
 </script>
 
 <section class=glyphs aria-labelledby=glyph-title>
-  <h2 id=glyph-title>Selected games by AAA and indie company</h2>
-  <p class=subtitle>Each column shows up to six complete games, ordered from most reviewed at the top to least reviewed at the bottom.</p>
   {#if games.length === 0}<p class=empty-state>Loading Steam game data...</p>{:else if !hasMatches}<p class=empty-state>No eligible games from the selected companies were found in the dataset.</p>{:else}
     <div class='visual-row'><div class='chart-panel'>
       <svg viewBox='0 0 1540 650' role='img' aria-label='Pentagon glyph chart comparing selected games per company'>
@@ -246,13 +281,13 @@
         {/each}
         {#each summaries as glyph}
           {@const index = ALL_COMPANIES.indexOf(glyph.company)}{@const x = companyX(index)}{@const y = slotY(glyph.slot, glyph.slotCount)}{@const key = glyph.key}{@const pixels = starPixelsFor(glyph)}{@const borderPixels = starBorderPixelsFor(pixels)}
-          <g class:active={isSelected(key) || hoveredKey === key} class:dimmed={selectedKeys.length > 0 && !isSelected(key)}>
+          <g class:active={isSelected(key) || hoveredKey === key} class:dimmed={selectedKeys.length > 0 && !isSelected(key)} class:tutorial-dimmed={!isTutorialHighlighted(glyph)}>
             <title>{glyph.game.name}, {glyph.company}, {formatDate(glyph.game)}</title>
             <g transform={`translate(${x} ${y})`}>
               {#if pixels.length >= 3}{#each borderPixels as pixel}<rect class='glyph-border-pixel' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each pixels as pixel}<rect class={`glyph-pixel ${glyph.group?.toLowerCase() ?? 'unclassified'}`} x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}{#each starEyesFor() as eye}<rect class='star-eye-border' x={eye.x - eye.border} y={eye.y - eye.border} width={eye.width + eye.border * 2} height={eye.height + eye.border * 2} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} /><rect class='star-eye' x={eye.x} y={eye.y} width={eye.width} height={eye.height} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} />{/each}{/if}
             </g>
             {#each METRICS as metric, metricIndex}{@const radius = radiusFor(glyph, metric.key)}{#if radius !== null}{@const angle = (-90 + metricIndex * 72) * Math.PI / 180}<circle class='vertex' cx={x + Math.cos(angle) * radius} cy={y + Math.sin(angle) * radius} r='1.8' />{/if}{/each}
-            <rect class='hit-target' x={x - columnWidth * 0.42} y={y - rowHeight / 2} width={columnWidth * 0.84} height={rowHeight} tabindex='0' role='button' aria-pressed={isSelected(key)} aria-label={glyph.game.name + ', ' + glyph.company + ', game slot ' + (glyph.slot + 1)} onclick={() => activate(glyph)} onkeydown={(event) => onKeydown(event, glyph)} onmouseenter={() => hoveredKey = key} onmouseleave={() => hoveredKey = null} onfocus={() => hoveredKey = key} onblur={() => hoveredKey = null} />
+            <rect class='hit-target' class:disabled={!interactionEnabled || !isTutorialHighlighted(glyph)} x={x - columnWidth * 0.42} y={y - rowHeight / 2} width={columnWidth * 0.84} height={rowHeight} tabindex={interactionEnabled && isTutorialHighlighted(glyph) ? 0 : -1} role='button' aria-disabled={!interactionEnabled || !isTutorialHighlighted(glyph)} aria-pressed={isSelected(key)} aria-label={glyph.game.name + ', ' + glyph.company + ', game slot ' + (glyph.slot + 1)} onclick={() => activate(glyph)} onkeydown={(event) => onKeydown(event, glyph)} onmouseenter={() => hoveredKey = key} onmouseleave={() => hoveredKey = null} onfocus={() => hoveredKey = key} onblur={() => hoveredKey = null} />
           </g>
         {/each}
       </svg>
@@ -268,8 +303,6 @@
       </button>
       {#if showFormulas}<div id='glyph-formulas' class='formula-window' aria-live='polite'><p><strong>Playtime Skew:</strong> average / median playtime * 100.</p><p><strong>Disconnect:</strong> 100 - (metacritic - positive review share).</p><p><strong>Value:</strong> median playtime / base price.</p><p><strong>DLC:</strong> reported downloadable content count.</p><p><strong>Discount:</strong> current discount percentage.</p></div>{/if}
     </div></div>
-    <div class='legend' aria-label='Company group legend'><span class='legend-item'><span class='swatch aaa'></span> AAA</span><span class='legend-item'><span class='swatch indie'></span> Indie</span><span>Click or focus a glyph to select it. Two selections open a comparison.</span></div>
-    <div class='selection-status' aria-live='polite'>{#if selected.length === 0}No games selected.{:else if selected.length === 1}Selected {selected[0].game.name} from {selected[0].company}.{:else}Comparing {selected[0].game.name} and {selected[1].game.name}.{/if}</div>
     {#snippet gameDetail(glyph: Glyph, enlarged = false)}
       {@const game = glyph.game}
       <article class:enlarged-detail={enlarged} class='game-detail'>
@@ -312,7 +345,7 @@
 </section>
 
 <style>
-  .glyphs{min-width:0}h2{margin-bottom:.2rem}.subtitle,.details p,.legend,.selection-status{color:#64748b;font-size:.82rem}svg{display:block;max-width:100%;height:auto;overflow:visible}.axis-label,.group-label{fill:#475569;font-size:11px;font-weight:600}.tick-label,.company-label{fill:#64748b;font-size:10px}.company-label{font-weight:600}.company-label.aaa,.aaa-group{fill:#075985}.company-label.indie,.indie-group{fill:#9a3412}.column-guide,.row-guide{stroke:#e2e8f0;stroke-width:1}.group-divider{stroke:#64748b;stroke-width:2}.glyph-border-pixel{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.glyph-pixel{fill-opacity:.72;shape-rendering:crispEdges;transition:opacity 120ms ease}.glyph-pixel.aaa{fill:#0284c7}.glyph-pixel.indie{fill:#ea580c}.star-eye-border{fill:#94a3b8;shape-rendering:crispEdges;pointer-events:none}.star-eye{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.vertex{fill:#fff;stroke:#1e293b;stroke-width:1;pointer-events:none}.hit-target{fill:transparent;cursor:pointer;outline:none}g.active .glyph-pixel{fill-opacity:.95}g.active .hit-target:focus{stroke:#0f172a;stroke-width:2;stroke-dasharray:3 2}g.dimmed{opacity:.25}
+  .glyphs{min-width:0}.subtitle,.details p,.legend,.selection-status{color:#64748b;font-size:.82rem}svg{display:block;max-width:100%;height:auto;overflow:visible}.axis-label,.group-label{fill:#475569;font-size:11px;font-weight:600}.tick-label,.company-label{fill:#64748b;font-size:10px}.company-label{font-weight:600}.company-label.aaa,.aaa-group{fill:#075985}.company-label.indie,.indie-group{fill:#9a3412}.column-guide,.row-guide{stroke:#e2e8f0;stroke-width:1}.group-divider{stroke:#64748b;stroke-width:2}.glyph-border-pixel{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.glyph-pixel{fill-opacity:.72;shape-rendering:crispEdges;transition:opacity 420ms ease,fill 420ms ease}.glyph-pixel.aaa{fill:#0284c7}.glyph-pixel.indie{fill:#ea580c}.star-eye-border{fill:#94a3b8;shape-rendering:crispEdges;pointer-events:none}.star-eye{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.vertex{fill:#fff;stroke:#1e293b;stroke-width:1;pointer-events:none}.hit-target{fill:transparent;cursor:pointer;outline:none}.hit-target.disabled{cursor:default;pointer-events:none}g.active .glyph-pixel{fill-opacity:.95}g.active .hit-target:focus{stroke:#0f172a;stroke-width:2;stroke-dasharray:3 2}g.dimmed{opacity:.25}g.tutorial-dimmed{opacity:.18;filter:grayscale(1);transition:opacity 420ms ease,filter 420ms ease}
   .legend{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:.45rem}.legend-item{display:inline-flex;align-items:center;gap:.3rem}.swatch{width:.75rem;height:.75rem;border:1px solid #1e293b;display:inline-block}.swatch.aaa{background:#0284c7}.swatch.indie{background:#ea580c}.visual-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,18rem);gap:1rem;align-items:start}.chart-panel{min-width:0;overflow:visible}.chart-panel svg{width:100%;max-width:100%;height:auto}.reference-panel{min-width:0;padding:.65rem;border:1px solid #e2e8f0;background:#fff}.reference-trigger{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left}.reference-trigger:focus-visible{outline:2px solid #0f172a;outline-offset:3px}.reference-heading{display:block;margin-bottom:.3rem;color:#0f172a;font-size:.9rem;font-weight:700}.reference-trigger svg{display:block;width:100%;height:auto}.reference-border-pixel{fill:#0f172a;shape-rendering:crispEdges}.reference-pixel{fill:#dbeafe;shape-rendering:crispEdges}.reference-point{fill:#0284c7;stroke:#fff;stroke-width:2}.reference-eye-border{fill:#94a3b8;shape-rendering:crispEdges}.reference-eye{fill:#0f172a;shape-rendering:crispEdges}.reference-label{fill:#475569;font-size:10px}.reference-hint{display:block;margin-top:.25rem;color:#64748b;font-size:.75rem}.formula-window{margin-top:.55rem;padding:.5rem;border-top:1px solid #e2e8f0;color:#475569;font-size:.72rem}.formula-window p{margin:.25rem 0}.formula-window strong{color:#0f172a}
-  .selection-status{margin-top:.6rem}.exploration-panel{margin-top:.85rem;padding:.75rem;border:1px solid #e2e8f0;background:#f8fafc}.exploration-panel h3{margin:0;color:#0f172a}.exploration-panel p{margin:.2rem 0 .55rem;color:#64748b;font-size:.82rem}.search-label{display:block;margin-bottom:.25rem;color:#334155;font-size:.78rem;font-weight:600}.game-search{box-sizing:border-box;width:100%;padding:.5rem .6rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;font:inherit}.game-search:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.search-results{display:grid;gap:.35rem;margin-top:.5rem}.search-result{display:flex;justify-content:space-between;gap:1rem;width:100%;padding:.45rem .55rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;text-align:left;cursor:pointer}.search-result:hover,.search-result:focus-visible{border-color:#475569;background:#f1f5f9}.search-result small{color:#64748b}.search-empty{margin:0!important}.details{margin-top:.75rem;padding:.65rem .8rem;border-left:3px solid #94a3b8;background:#f8fafc;min-height:4rem}.details h3{margin:0;color:#0f172a}.details p{margin:.2rem 0 .55rem}.details-heading-row{display:flex;justify-content:space-between;gap:1rem;align-items:start}.clear-button{flex:none;padding:.35rem .55rem;border:1px solid #94a3b8;background:#fff;color:#334155;cursor:pointer}.clear-button:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.game-detail{display:grid;gap:.12rem;padding:.5rem;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:.78rem}.game-detail h4{margin:0 0 .15rem;color:#0f172a;font-size:.88rem}.detail-meta{color:#64748b}.detail-glyph{width:210px;height:210px;margin:0 auto .25rem}.empty-state{padding:1rem;background:#f8fafc;color:#64748b}@media(max-width:760px){.visual-row{grid-template-columns:1fr}.reference-panel{max-width:22rem}.comparison-grid{grid-template-columns:1fr}.details-heading-row{flex-direction:column}}
+  .selection-status{margin-top:.6rem}.exploration-panel{display:none;margin-top:.85rem;padding:.75rem;border:1px solid #e2e8f0;background:#f8fafc}.exploration-panel h3{margin:0;color:#0f172a}.exploration-panel p{margin:.2rem 0 .55rem;color:#64748b;font-size:.82rem}.search-label{display:block;margin-bottom:.25rem;color:#334155;font-size:.78rem;font-weight:600}.game-search{box-sizing:border-box;width:100%;padding:.5rem .6rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;font:inherit}.game-search:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.search-results{display:grid;gap:.35rem;margin-top:.5rem}.search-result{display:flex;justify-content:space-between;gap:1rem;width:100%;padding:.45rem .55rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;text-align:left;cursor:pointer}.search-result:hover,.search-result:focus-visible{border-color:#475569;background:#f1f5f9}.search-result small{color:#64748b}.search-empty{margin:0!important}.details{margin-top:.75rem;padding:.65rem .8rem;border-left:3px solid #94a3b8;background:#f8fafc;min-height:4rem}.details h3{margin:0;color:#0f172a}.details p{margin:.2rem 0 .55rem}.details-heading-row{display:flex;justify-content:space-between;gap:1rem;align-items:start}.clear-button{flex:none;padding:.35rem .55rem;border:1px solid #94a3b8;background:#fff;color:#334155;cursor:pointer}.clear-button:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.game-detail{display:grid;gap:.12rem;padding:.5rem;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:.78rem}.game-detail h4{margin:0 0 .15rem;color:#0f172a;font-size:.88rem}.detail-meta{color:#64748b}.detail-glyph{width:210px;height:210px;margin:0 auto .25rem}.empty-state{padding:1rem;background:#f8fafc;color:#64748b}@media(max-width:760px){.visual-row{grid-template-columns:1fr}.reference-panel{max-width:22rem}.comparison-grid{grid-template-columns:1fr}.details-heading-row{flex-direction:column}}
 </style>
