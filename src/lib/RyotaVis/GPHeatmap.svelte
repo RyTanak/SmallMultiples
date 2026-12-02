@@ -37,13 +37,13 @@
     if (navigationReady && tutorialTarget) return centerTutorialTarget(tutorialTarget, tutorialInset);
   });
   $effect(() => {
-    if (tutorialStep?.action === 'merge' || tutorialStep?.showOwnership) merged = false;
+    if (tutorialStep?.action === 'merge' || tutorialStep?.metric) merged = false;
     if (tutorialStep?.action === 'merge' && chartScroll) scrollToMergeControl(chartScroll);
     if (tutorialStep?.showDifference) untrack(() => {
       if (!merged) setMerged(true);
     });
-    if (tutorialStep?.showOwnership) {
-      metric = 'sales';
+    if (tutorialStep?.metric) {
+      metric = tutorialStep.metric;
       selectedCell = null;
     }
   });

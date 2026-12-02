@@ -23,11 +23,13 @@
   let reviewsSection = $state<HTMLElement>();
   let playtimeSection = $state<HTMLElement>();
   let sentimentSection = $state<HTMLElement>();
+  let filtersSection = $state<HTMLDivElement>();
   const tutorialTarget = $derived(tutorialStep && {
     controls: plotControls,
     reviews: reviewsSection,
     playtime: playtimeSection,
-    sentiment: sentimentSection
+    sentiment: sentimentSection,
+    filters: filtersSection
   }[tutorialStep.focus]);
   $effect(() => {
     if (navigationReady && tutorialTarget) return centerTutorialTarget(tutorialTarget, tutorialInset);
@@ -101,6 +103,12 @@
     selectedPoint = null;
   }
   $effect(() => {
+    if (tutorialStep?.resetView) {
+      minimumReviews = 0;
+      minimumPrice = 0;
+      maximumPrice = priceLimit;
+      resetPlotZoom();
+    }
     const mode = tutorialStep?.plotMode;
     if (mode) untrack(() => changePlotMode(mode));
   });
@@ -811,7 +819,7 @@
         {@render mergeControls('sentiment', sentimentBinMax)}
       </section>
     </div>
-    <div class="review-threshold">
+    <div class="review-threshold" bind:this={filtersSection}>
       <div class="threshold-heading">
         <label for="minimum-reviews">Minimum review count</label>
         <span aria-live="polite">At least {minimumReviews.toLocaleString()} reviews &middot; {rangePoints.length.toLocaleString()} matching games</span>

@@ -7,7 +7,7 @@
   import Heatmap from "$lib/RyotaVis/Heatmap.svelte";
   import GPHeatmap from "$lib/RyotaVis/GPHeatmap.svelte";
   import PLPScatter from "$lib/RyotaVis/PLPScatter.svelte";
-  import { heatmapTutorial, scatterTutorial } from "$lib/RyotaVis/chartTutorials";
+  import { heatmapGuide, scatterGuide } from "$lib/RyotaVis/chartTutorials";
   import Ridgeline from "$lib/CarlVis/Ridgeline.svelte";
   import ParallelCoords from "$lib/CarlVis/ParallelCoords.svelte";
   import SplitGenreReviews from "$lib/CarlVis/SplitGenreReviews.svelte";
@@ -28,10 +28,16 @@
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationMessageIndex = $state(0);
-  let chartExploring = $state(false);
-  const chartTutorial = $derived(activeVisualization === 1 ? scatterTutorial : activeVisualization === 3 ? heatmapTutorial : undefined);
-  const chartTutorialStep = $derived(chartTutorial?.[visualizationMessageIndex]);
-  const lastChartTutorialStep = $derived(visualizationMessageIndex === (chartTutorial?.length ?? 0) - 1);
+  let chartPhase = $state<"tutorial" | "analysis" | "exploration">("tutorial");
+  const chartGuide = $derived(activeVisualization === 1 ? scatterGuide : activeVisualization === 3 ? heatmapGuide : undefined);
+  const chartSteps = $derived(chartPhase === "exploration" ? undefined : chartGuide?.[chartPhase]);
+  const chartStep = $derived(chartSteps?.[visualizationMessageIndex]);
+  const lastChartStep = $derived(chartSteps !== undefined && visualizationMessageIndex === chartSteps.length - 1);
+  const chartAdvanceLabel = $derived.by(() => {
+    if (!lastChartStep) return chartStep?.action ? "Skip step" : "Continue";
+    if (chartPhase === "tutorial") return "Start analysis";
+    return activeVisualization === 3 ? "Explore the heatmap" : "Explore the graphs";
+  });
   let npc7TutorialFilter = $state<"all" | "indie" | "aaa" | "value">("all");
   let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
@@ -171,19 +177,22 @@
     transitionTo(() => {
       activeVisualization = null;
       visualizationMessageIndex = 0;
-      chartExploring = false;
+      chartPhase = "tutorial";
       centerWorldOnPlayer();
     });
   };
 
-  const continueChartTutorial = () => {
-    if (!chartTutorial || chartExploring || transitionPhase !== "idle") return;
-    if (!lastChartTutorialStep) visualizationMessageIndex += 1;
-    else chartExploring = true;
+  const continueChartGuide = () => {
+    if (!chartSteps || transitionPhase !== "idle") return;
+    if (!lastChartStep) visualizationMessageIndex += 1;
+    else {
+      visualizationMessageIndex = 0;
+      chartPhase = chartPhase === "tutorial" ? "analysis" : "exploration";
+    }
   };
 
-  const handleChartTutorialAction = (action: NonNullable<NonNullable<typeof chartTutorialStep>["action"]>) => {
-    if (chartTutorialStep?.action === action) continueChartTutorial();
+  const handleChartTutorialAction = (action: NonNullable<NonNullable<typeof chartStep>["action"]>) => {
+    if (chartStep?.action === action) continueChartGuide();
   };
 
   const normalizeExplorationTitle = (value: string) =>
@@ -275,7 +284,7 @@
 
   $effect(() => {
     const bubble = visualizationBubble;
-    if (activeVisualization === null || !bubble || chartExploring) {
+    if (activeVisualization === null || !bubble || chartPhase === "exploration") {
       visualizationBubbleHeight = 0;
       return;
     }
@@ -356,9 +365,10 @@
 
     const handleKeydown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      const isChartSlider = chartSteps && target?.matches('input[type="range"]');
       const isEditable =
         target?.isContentEditable ||
-        target?.tagName === "INPUT" ||
+        (target?.tagName === "INPUT" && !isChartSlider) ||
         target?.tagName === "SELECT" ||
         target?.tagName === "TEXTAREA";
 
@@ -374,7 +384,7 @@
           return;
         }
         if (activeVisualization !== null) {
-          if (chartExploring) return;
+          if (chartPhase === "exploration") return;
           event.preventDefault();
           if (activeVisualization === 6) {
             if (visualizationMessageIndex < 8) {
@@ -402,8 +412,8 @@
             }
             return;
           }
-          if (chartTutorial) {
-            continueChartTutorial();
+          if (chartGuide) {
+            continueChartGuide();
           } else if (visualizationMessageIndex < 2) {
             visualizationMessageIndex += 1;
           } else {
@@ -441,7 +451,7 @@
           transitionTo(() => {
             activeVisualization = nearbyNpc;
             visualizationMessageIndex = 0;
-            chartExploring = false;
+            chartPhase = "tutorial";
             npc7TutorialFilter = "all";
             clearGlyphSelectionToken += 1;
           });
@@ -581,28 +591,29 @@
       aria-label={visualizationTitles[activeVisualization]}
       style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
     >
-      {#if !chartExploring}
+      {#if chartPhase !== "exploration"}
         <div
           class="npc-prompt visualization-speech-bubble"
           bind:this={visualizationBubble}
           aria-live="polite"
         >
+          {#if chartSteps}
+            <span class="chart-guide-progress">{chartPhase === "tutorial" ? "Tutorial" : "Analysis"} · {visualizationMessageIndex + 1} of {chartSteps.length}</span>
+          {/if}
           <span>
-            {chartTutorialStep?.message ?? (activeVisualization === 6
+            {chartStep?.message ?? (activeVisualization === 6
               ? npc7Dialogues[visualizationMessageIndex]
               : visualizationSpeechBubbles[activeVisualization][
                   visualizationMessageIndex
                 ])}
           </span>
-          {#if chartTutorialStep}
+          {#if chartStep}
             <span class="tutorial-navigation">
               <button
                 type="button"
-                onclick={continueChartTutorial}
+                onclick={continueChartGuide}
                 onkeydown={(event) => { if (event.key === " ") event.stopPropagation(); }}
-              >{lastChartTutorialStep
-                  ? activeVisualization === 3 ? "Explore the heatmap" : "Explore the graphs"
-                  : chartTutorialStep.action ? "Skip step" : "Continue"}</button>
+              >{chartAdvanceLabel}</button>
               or press <kbd>Space</kbd>
             </span>
           {:else if activeVisualization !== 6 || visualizationMessageIndex === 0}
@@ -619,14 +630,12 @@
         {/each}
       </div>
     {/if}
-      {#if chartTutorial}
+      {#if chartGuide}
         <div class="visualization-heading">
           <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
           <h1>{visualizationTitles[activeVisualization]}</h1>
-          {#if chartExploring}
+          {#if chartPhase === "exploration"}
             <p>Explore the {activeVisualization === 3 ? "heatmap" : "graphs"}. Use the Exit visualization button below to return.</p>
-          {:else}
-            <p>Step {visualizationMessageIndex + 1} of {chartTutorial.length}</p>
           {/if}
         </div>
       {:else if activeVisualization === 6}
@@ -639,7 +648,7 @@
       {:else if activeVisualization === 1}
         <PLPScatter
           {games}
-          tutorialStep={chartExploring ? undefined : scatterTutorial[visualizationMessageIndex]}
+          tutorialStep={chartPhase === "exploration" ? undefined : scatterGuide[chartPhase][visualizationMessageIndex]}
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           onTutorialAction={handleChartTutorialAction}
@@ -650,7 +659,7 @@
       {:else if activeVisualization === 3}
         <GPHeatmap
           {games}
-          tutorialStep={chartExploring ? undefined : heatmapTutorial[visualizationMessageIndex]}
+          tutorialStep={chartPhase === "exploration" ? undefined : heatmapGuide[chartPhase][visualizationMessageIndex]}
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           onTutorialAction={handleChartTutorialAction}
@@ -1203,6 +1212,11 @@
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
+  }
+
+  .chart-guide-progress {
+    color: #475569;
+    font-size: 0.75em;
   }
 
   .tutorial-navigation {

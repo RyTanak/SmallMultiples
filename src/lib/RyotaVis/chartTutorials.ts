@@ -4,19 +4,24 @@ type ChartTutorialStep<Focus, Action> = {
   action?: Action;
 };
 
+type ChartGuide<Step> = {
+  tutorial: Step[];
+  analysis: Step[];
+};
+
 export type ScatterPlotMode = 'points' | 'hexbin';
 
 export type ScatterTutorialStep = ChartTutorialStep<
-  'controls' | 'reviews' | 'playtime' | 'sentiment',
+  'controls' | 'reviews' | 'playtime' | 'sentiment' | 'filters',
   ScatterPlotMode | 'point'
-> & { plotMode?: ScatterPlotMode };
+> & { plotMode?: ScatterPlotMode; resetView?: boolean };
 
 export type HeatmapTutorialStep = ChartTutorialStep<
   'controls' | 'heatmaps' | 'cell' | 'featured' | 'merge',
   'cell' | 'featured' | 'merge'
-> & { showOwnership?: boolean; showDifference?: boolean };
+> & { metric?: 'reviews' | 'sales'; showDifference?: boolean };
 
-export const scatterTutorial: ScatterTutorialStep[] = [
+const scatterTutorial: ScatterTutorialStep[] = [
   {
     focus: 'reviews',
     message: 'Orange marks indie games and blue marks non-indie games. In Hexbin view, each hexagon groups nearby games. Darker hexagons contain more games. Hover over one to see the share of each group it contains.'
@@ -44,25 +49,34 @@ export const scatterTutorial: ScatterTutorialStep[] = [
   {
     focus: 'reviews',
     plotMode: 'hexbin',
-    message: 'Indie games cluster at lower prices, yet some attract as many reviews as more expensive non-indie titles. The review axis uses a log scale, so equal steps represent equal multiples.'
+    message: 'The review count axes use a log scale, so equal distances represent equal multiples. Scroll over a panel to zoom, then hold the left mouse button and drag to pan. Reset all plots zoom restores the full view.'
+  },
+  {
+    focus: 'filters',
+    message: 'Use the review count and price sliders to filter all three plots at once.'
+  }
+];
+
+const scatterAnalysis: ScatterTutorialStep[] = [
+  {
+    focus: 'reviews',
+    plotMode: 'hexbin',
+    resetView: true,
+    message: 'Indie games cluster at lower prices, yet some attract as many reviews as more expensive non-indie titles. Review counts vary widely in both groups, so price alone tells us little about how much feedback a game receives.'
   },
   {
     focus: 'playtime',
     plotMode: 'hexbin',
-    message: 'Lower-priced games in both groups can match the average playtime of expensive titles. Scroll over a panel to zoom in, then hold the left mouse button and drag to move around.'
+    message: 'Lower-priced games in both groups can match the average playtime of expensive titles. Indie games span a wide range of average playtimes even at the lower end of the price scale.'
   },
   {
     focus: 'sentiment',
     plotMode: 'hexbin',
-    message: 'Both groups have highly rated games. Titles with more reviews tend to cluster toward higher positive-review percentages. The number of reviews measures how much feedback a game received.'
-  },
-  {
-    focus: 'sentiment',
-    message: 'Explore with the review count and price sliders below the plots. Use Reset all plots zoom at the top to return to the full view.'
+    message: 'Both groups have highly rated games. Titles with more reviews tend to cluster toward higher positive-review percentages. Some indie games draw a large volume of feedback and are well received.'
   }
 ];
 
-export const heatmapTutorial: HeatmapTutorialStep[] = [
+const heatmapTutorial: HeatmapTutorialStep[] = [
   {
     focus: 'heatmaps',
     message: 'The left panel shows indie games and the right shows non-indie games. Each cell pairs a genre with a price range. Darker cells show a higher share of positive reviews, weighted by review count.'
@@ -70,11 +84,12 @@ export const heatmapTutorial: HeatmapTutorialStep[] = [
   {
     focus: 'heatmaps',
     action: 'cell',
+    metric: 'reviews',
     message: 'Select a cell to see details for its genre in both panels.'
   },
   {
     focus: 'cell',
-    message: 'The details show a top game from the highest-rated price range in each panel for that genre. Across many cells, indie games have a higher share of positive reviews.'
+    message: 'The details show a top game from the highest-rated price range in each panel for the genre you selected.'
   },
   {
     focus: 'controls',
@@ -97,14 +112,31 @@ export const heatmapTutorial: HeatmapTutorialStep[] = [
   },
   {
     focus: 'heatmaps',
-    showOwnership: true,
-    message: 'Switching to Ownership share shows how a genre’s estimated owners are distributed across price ranges. Games below $20 account for much of the estimated ownership in most indie genres.'
+    metric: 'sales',
+    message: 'Ownership share shows how a genre’s estimated owners are distributed across price ranges. It uses the midpoint of each game’s reported ownership range and includes free games.'
+  }
+];
+
+const heatmapAnalysis: HeatmapTutorialStep[] = [
+  {
+    focus: 'heatmaps',
+    metric: 'reviews',
+    message: 'Indie games have a higher share of positive reviews in many genre and price combinations. Games priced from $0.01 to $19.99 often receive strong feedback in both groups.'
   },
   {
     focus: 'heatmaps',
-    message: 'Non-indie ownership is generally spread more evenly across prices. The estimates use the midpoint of each game’s reported ownership range and include free games.'
+    metric: 'sales',
+    message: 'Games priced below $20 account for much of the estimated ownership in most indie genres. Sports and Massively Multiplayer show a different pattern.'
+  },
+  {
+    focus: 'heatmaps',
+    metric: 'sales',
+    message: 'Non-indie ownership is generally spread more evenly across price ranges than indie ownership.'
   }
 ];
+
+export const scatterGuide: ChartGuide<ScatterTutorialStep> = { tutorial: scatterTutorial, analysis: scatterAnalysis };
+export const heatmapGuide: ChartGuide<HeatmapTutorialStep> = { tutorial: heatmapTutorial, analysis: heatmapAnalysis };
 
 export function centerTutorialTarget(target: HTMLElement, inset: number) {
   const frame = requestAnimationFrame(() => {
