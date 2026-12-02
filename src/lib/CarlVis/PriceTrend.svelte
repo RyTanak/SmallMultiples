@@ -2,21 +2,23 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number };
+  type Props = { games: SteamGame[]; width?: number; height?: number; showTrendLines?: boolean };
   type Category = 'indie' | 'nonIndie';
   type PriceBand = { price: number; game: SteamGame };
   type YearSummary = { year: number; indie: PriceBand[]; nonIndie: PriceBand[] };
   type PricePoint = { year: number; price: number };
   type DotDefinition = { category: Category; rank: number; points: PricePoint[] };
   type DotPoint = PricePoint & { category: Category; rank: number; overlap: boolean };
+  type TrendLine = { category: Category; startYear: number; endYear: number; startPrice: number; endPrice: number };
 
-  let { games, width = 760, height = 430 }: Props = $props();
+  let { games, width = 760, height = 430, showTrendLines = false }: Props = $props();
 
   // Raise this value to show fewer games, or lower it to include more.
   const MIN_TOTAL_REVIEWS = 3_000;
   // Prices within this amount are grouped into the same price band.
   const PRICE_MATCH_MARGIN = 0.5;
   const TOP_PRICE_BANDS = 3;
+  const TREND_START_YEAR = 2015;
   const categories: Category[] = ['indie', 'nonIndie'];
   const ranks = [0, 1, 2];
   const margin = { top: 28, right: 28, bottom: 54, left: 60 };
@@ -156,6 +158,29 @@
       }))
       .sort((a, b) => a.rank - b.rank);
   });
+  const trendLines = $derived.by(() =>
+    categories.flatMap((category): TrendLine[] => {
+      const points = dotPoints.filter((point) => point.category === category && point.year >= TREND_START_YEAR);
+      if (points.length < 2) return [];
+
+      const meanYear = d3.mean(points, (point) => point.year)!;
+      const meanPrice = d3.mean(points, (point) => point.price)!;
+      const slope =
+        d3.sum(points, (point) => (point.year - meanYear) * (point.price - meanPrice)) /
+        d3.sum(points, (point) => (point.year - meanYear) ** 2);
+      const intercept = meanPrice - slope * meanYear;
+      const startYear = d3.min(points, (point) => point.year)!;
+      const endYear = d3.max(points, (point) => point.year)!;
+
+      return [{
+        category,
+        startYear,
+        endYear,
+        startPrice: intercept + slope * startYear,
+        endPrice: intercept + slope * endYear
+      }];
+    })
+  );
   const tickYears = $derived(
     years.filter((_, index) => index % Math.max(1, Math.ceil(years.length / 10)) === 0)
   );
@@ -186,7 +211,9 @@
     {subset.length} games with at least {formatReviews(MIN_TOTAL_REVIEWS)} total reviews; similar prices within {formatPrice(PRICE_MATCH_MARGIN)} are grouped.
   </p>
 
-  <svg {width} {height} aria-label="Dot chart of the top three indie and non-indie price bands by year">
+  <div class="chart-layout">
+  <div class="chart-panel">
+  <svg {width} {height} aria-label={`Dot chart of the top three indie and non-indie price bands by year${showTrendLines ? ' with best-fit trends from 2015 onward' : ''}`}>
     {#each yScale.ticks(5) as tick}
       <line class="grid-line" x1={margin.left} x2={width - margin.right} y1={yScale(tick)} y2={yScale(tick)} />
       <text class="tick-label" x={margin.left - 8} y={yScale(tick) + 4} text-anchor="end">{formatPrice(tick)}</text>
@@ -198,6 +225,23 @@
     {/each}
     <line class="axis" x1={margin.left} x2={width - margin.right} y1={height - margin.bottom} y2={height - margin.bottom} />
     <line class="axis" x1={margin.left} x2={margin.left} y1={margin.top} y2={height - margin.bottom} />
+
+    {#if showTrendLines}
+      {#each trendLines as trendLine}
+        {@const startX = xScale(trendLine.startYear) ?? margin.left}
+        {@const endX = xScale(trendLine.endYear) ?? width - margin.right}
+        <line
+          class={`trend-line ${trendLine.category}-trend-line`}
+          x1={startX}
+          x2={endX}
+          y1={yScale(trendLine.startPrice)}
+          y2={yScale(trendLine.endPrice)}
+          aria-label={`${categoryLabel(trendLine.category)} best-fit trend from ${TREND_START_YEAR} onward`}
+        >
+          <title>{categoryLabel(trendLine.category)} best-fit trend from {TREND_START_YEAR} onward</title>
+        </line>
+      {/each}
+    {/if}
 
     {#each dotPoints as dot (`${dot.category}-${dot.rank}-${dot.year}`)}
         <circle
@@ -225,20 +269,29 @@
   <span class="legend-dot indie-dot rank-1"></span> Indie
   <span class="legend-dot nonIndie-dot rank-1"></span> Non-indie
   <span class="legend-dot overlap-dot rank-1"></span> Overlap
+  {#if showTrendLines}
+    <span class="legend-line indie-trend-line"></span> Indie trend
+    <span class="legend-line nonIndie-trend-line"></span> Non-indie trend
+  {/if}
   <span class="rank-key">Outlined = overlapping · Large = 1st · medium = 2nd · small = 3rd</span>
   </div>
 
   <div class="selection" aria-live="polite">
     {#if hoveredYear !== null && hoveredSummary}
       <strong>{hoveredYear}</strong>
+      <div class="selection-categories">
       {#each categories as category}
         <div class={`selection-category ${category}-text`}>
           <b>{categoryLabel(category)}</b>
           {#each ranks as rank}
             {@const band = bandFor(hoveredSummary, category, rank)}
             {#if band}
-              <div>
-                <span>{rank + 1}. {band.game.name}</span> · {formatPrice(band.price)} · {formatReviews(totalReviews(band.game))} reviews · {formatSentiment(sentiment(band.game))} positive
+              <div class="selection-game">
+                {#if band.game.header_image}
+                  <img class="game-image" src={band.game.header_image} alt={`${band.game.name} header image`} />
+                {/if}
+                <span class="game-title">{rank + 1}. {band.game.name}</span>
+                <span class="game-meta">{formatPrice(band.price)} · {formatReviews(totalReviews(band.game))} reviews · {formatSentiment(sentiment(band.game))} positive</span>
               </div>
             {:else}
               <div>{rank + 1}. No qualifying price band</div>
@@ -246,7 +299,10 @@
           {/each}
         </div>
       {/each}
+      </div>
     {/if}
+  </div>
+  </div>
   </div>
 </section>
 
@@ -255,6 +311,8 @@
   h2 { margin-bottom: 0.2rem; }
   .subtitle { color: #64748b; font-size: 0.82rem; margin: 0; }
   svg { display: block; height: auto; max-width: 100%; overflow: visible; }
+  .chart-layout { display: block; margin-top: 0.75rem; }
+  .chart-panel { min-width: 0; }
   .axis, .year-tick { stroke: #475569; stroke-width: 1; }
   .grid-line { stroke: #cbd5e1; stroke-dasharray: 2 3; }
   .tick-label, .axis-label { fill: #64748b; font-size: 10px; }
@@ -263,6 +321,8 @@
   .indie-dot { fill: #f97316; }
   .nonIndie-dot { fill: #64748b; }
   .overlap-dot { fill: #8b5cf6; }
+  .trend-line { fill: none; stroke: #dc2626; stroke-width: 2.5; pointer-events: none; }
+  .nonIndie-trend-line { stroke-dasharray: 7 4; }
   /* .overlap-dot {
   stroke: #0f172a;
   stroke-width: 2.5;
@@ -275,12 +335,20 @@
   .legend-dot.indie-dot { background: #f97316; }
   .legend-dot.nonIndie-dot { background: #64748b; }
   .legend-dot.overlap-dot { background: #8b5cf6;}
+  .legend-line { display: inline-block; width: 1.5rem; margin: 0 0.3rem 0 0.8rem; border-top: 2.5px solid #dc2626; vertical-align: middle; }
+  .legend-line.nonIndie-trend-line { border-top-style: dashed; }
   .rank-key { margin-left: 0.8rem; }
-  .selection { align-items: flex-start; background: #f8fafc; border-left: 3px solid #94a3b8; box-sizing: border-box; color: #475569; display: flex; flex-wrap: wrap; gap: 0.35rem 0.8rem; height: 9.5rem; line-height: 1.4; overflow: hidden; padding: 0.45rem 0.65rem; }
+  .selection { align-items: stretch; background: #f8fafc; border-left: 3px solid #94a3b8; border-radius: 0.35rem; box-sizing: border-box; color: #475569; display: block; height: 12rem; line-height: 1.3; overflow: visible; padding: 0.65rem; width: 100%; }
   .selection strong { color: #0f172a; }
-  .selection-category { flex: 1 1 18rem; min-width: 0; }
-  .selection-category b { display: block; margin-bottom: 0.15rem; }
+  .selection-categories { display: grid; gap: 0.35rem 0.65rem; grid-template-columns: max-content repeat(3, minmax(0, 1fr)); margin-top: 0.45rem; min-width: 0; overflow-wrap: anywhere; width: 100%; }
+  .selection-category { display: contents; }
+  .selection-category b { align-self: center; display: block; grid-column: 1; margin-bottom: 0.05rem; }
+  .selection-game { align-items: flex-start; display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; overflow-wrap: anywhere; }
+  .game-image { border-radius: 0.25rem; box-shadow: 0 1px 3px #0f172a33; display: block; height: 2.25rem; object-fit: cover; width: 4rem; }
+  .game-title { display: block; font-size: 0.74rem; font-weight: 700; line-height: 1.15; }
+  .game-meta { color: #64748b; display: block; font-size: 0.68rem; line-height: 1.15; white-space: nowrap; }
   .indie-text b { color: #ea580c; }
   .nonIndie-text b { color: #475569; }
   .focused-selection { color: #0f172a; font-weight: 700; }
+  @media (max-width: 600px) { .selection-categories { grid-template-columns: max-content repeat(3, minmax(0, 1fr)); } .selection { height: auto; min-height: 18rem; } }
 </style>

@@ -42,12 +42,12 @@
   const introSpeechBubble =
     "I just thought about how Undertale and Fallout New Vegas had the same amount of sales, but their budgets were so different. How do indie games compete with so many less resources? I must consult the village elders!";
   const npcSpeechBubbles = [
-    "NPC 1 speech goes here.",
+    "Let's get a broad look at the indie/non indie trends!",
     "NPC 2 speech goes here.",
-    "NPC 3 speech goes here.",
+    "You've seen a bit about price correlations, now lets look into common prices over time.",
     "NPC 4 speech goes here.",
-    "NPC 5 speech goes here.",
-    "NPC 6 speech goes here.",
+    "Now that you've seen how genres relate to price, let's look at the total genre split between indie/non indie.",
+    "How common is success within indie and non indie studios?",
     "You've been looking at the macro view of the gaming industry for quite a while now. Why don't we zoom in to compare individual companies and games and see what patterns emerge.",
   ];
   const visualizationTitles = [
@@ -91,9 +91,9 @@
   const activeNpc7TutorialImages = $derived(activeVisualization === 6 ? npc7TutorialImageSets[visualizationMessageIndex] : undefined);
   const visualizationSpeechBubbles = [
     [
-      "Parallel coordinates message 1.",
-      "Parallel coordinates message 2.",
-      "Parallel coordinates message 3.",
+      "This is a parallel coordinates chart. Each line represents a game. Indie games are colored orange. Feel free to hover over a line to see what game it represents!",
+      "One trend shown here is that indie games tend to be priced lower (at or under $30).",
+      "Another trend is that the review sentiment is higher for indies (at or above 80%).",
     ],
     [
       "Indie games cluster at lower prices, yet some attract as many reviews as more expensive non-indie titles. Review counts vary widely in both groups, suggesting that a higher price does not guarantee greater player attention.",
@@ -101,9 +101,9 @@
       "Both groups contain highly rated games, and titles with more reviews tend to cluster toward higher positive-review percentages. Indie games can combine broad player attention with strong satisfaction, even at lower prices. Review counts measure feedback volume, rather than sales directly.",
     ],
     [
-      "Price trends message 1.",
-      "Price trends message 2.",
-      "Price trends message 3.",
+      "These dots represent common prices per year. The larger dots are the more common price (1st > 2nd > 3rd). The orange dots are indies and the grey are non indies. Same size overlap is purple. Feel free to hover over a year to see what popular games are those prices!",
+      "As you can see, non indie games rose a lot in price in the last 10 years, while indies stayed mostly the same.",
+      "The amount of total overlap is relatively small, meaning that indies and non indies mostly offered different price niches to each other.",
     ],
     [
       "Indie games generally show a higher share of positive reviews across these genre and price groups. Games priced from $0.01 to $19.99 often receive strong feedback in both categories. Each percentage is weighted by review count, so highly reviewed games contribute more to the result.",
@@ -111,14 +111,14 @@
       "Non-indie ownership is spread more evenly across price ranges, while indie ownership is more concentrated below $20. Ownership estimates use the midpoint of each reported range and include free games, so they should not be read as exact sales or revenue.",
     ],
     [
-      "Genre review sentiment message 1.",
-      "Genre review sentiment message 2.",
-      "Genre review sentiment message 3.",
+      "This visualization shows the total review amounts for each genre and how many are indie for each. You can also see the percentage of games in the indie and non indie categories that are of each genre. Feel free to check out example games for each genre!",
+      "The casual, simulation, and early access genres are dominated by indies. Casual and simulation appear to be indie specific niches. Free to play is dominated by non indies. Maybe early access is a good way for indies to get funds and testing.",
+      "Action and adventure are the first and second most popular genres for both respectively. This means that both types of developers can make games in the most desired genres",
     ],
     [
-      "Developer success message 1.",
-      "Developer success message 2.",
-      "Developer success message 3.",
+      "This visualization explores how many sucessful games can be made by an indie studio vs a non indie studio. You can change the review count to determine what's considered a successful game.",
+      "At 100,000 reviews, only non indie studios made more than 2 successful games.",
+      "As you can see, it's less common for indie studios to have success. Both indie and non indie have around 80 studios that had a game over 100,000 reviews, and with so many more indie studios, a much smaller percent reached this level. Regardless, it is still proved to be possible.",
     ],
     [
       "Game glyphs message 1.",
@@ -567,11 +567,11 @@
           onexit={exitVisualization}
         />
       {:else if activeVisualization === 2}
-        <PriceTrend {games} />
+        <PriceTrend {games} showTrendLines={visualizationMessageIndex === 1} />
       {:else if activeVisualization === 3}
         <GPHeatmap {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 4}
-        <SplitGenreReviews {games} />
+        <SplitGenreReviews {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 5}
         <DeveloperSuccess {games} />
       {:else}

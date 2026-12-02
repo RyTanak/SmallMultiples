@@ -2,7 +2,7 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number };
+  type Props = { games: SteamGame[]; width?: number; messageIndex?: number };
   type GenreRow = {
     genre: string;
     indieReviews: number;
@@ -18,9 +18,10 @@
     textAnchor: 'start' | 'end';
   };
 
-  let { games, width = 1040 }: Props = $props();
+  let { games, width = 1040, messageIndex = 0 }: Props = $props();
 
   const TOP_GENRE_COUNT = 10;
+  const highlightedGenres = new Set(['casual', 'simulation', 'early access']);
   const barHeight = 390;
   const barMargin = { top: 28, right: 24, bottom: 48, left: 130 };
   const pieSize = 220;
@@ -89,6 +90,9 @@
   const formatReviews = d3.format('.3s');
   const segmentWidth = (value: number) => xScale(value);
   const rowY = (genre: string) => yScale(genre) ?? barMargin.top;
+  const isMessageHighlight = (genre: string) => messageIndex === 1 && highlightedGenres.has(genre.trim().toLowerCase());
+  const isMessageThreeAction = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'action';
+  const isMessageThreeAdventure = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'adventure';
   const piePath = (slice: d3.PieArcDatum<GenreRow>) => arc(slice) ?? '';
   const pieLabel = (slice: d3.PieArcDatum<GenreRow>) => {
     const [x, y] = labelArc.centroid(slice);
@@ -163,12 +167,13 @@
           {@const y = rowY(row.genre)}
           {@const band = yScale.bandwidth()}
           {@const indieWidth = segmentWidth(row.indieReviews)}
-          <text class:active-label={activeGenre === row.genre} class="genre-label" x={barMargin.left - 10} y={y + band / 2 + 4} text-anchor="end">
+          <text class:active-label={activeGenre === row.genre} class:message-highlight-label={isMessageHighlight(row.genre)} class="genre-label" x={barMargin.left - 10} y={y + band / 2 + 4} text-anchor="end">
             {row.genre}
           </text>
           <rect
             class:active-segment={activeGenre === row.genre}
             class:inactive-segment={activeGenre !== null && activeGenre !== row.genre}
+            class:message-highlight={isMessageHighlight(row.genre)}
             class="non-indie-segment"
             x={barMargin.left}
             y={y}
@@ -184,6 +189,7 @@
           <rect
             class:active-segment={activeGenre === row.genre}
             class:inactive-segment={activeGenre !== null && activeGenre !== row.genre}
+            class:message-highlight={isMessageHighlight(row.genre)}
             class="indie-segment"
             x={barMargin.left + segmentWidth(row.nonIndieReviews)}
             y={y}
@@ -217,6 +223,8 @@
               <path
                 class:active-slice={activeGenre === slice.data.genre}
                 class:inactive-slice={activeGenre !== null && activeGenre !== slice.data.genre}
+                class:message-action-slice={isMessageThreeAction(slice.data.genre)}
+                class:message-adventure-slice={isMessageThreeAdventure(slice.data.genre)}
                 d={piePath(slice)}
                 fill={color(slice.data.genre)}
                 onmouseenter={() => (hoveredGenre = slice.data.genre)}
@@ -234,6 +242,8 @@
               <text
                 class:active-pie-label={activeGenre === slice.data.genre}
                 class:inactive-pie-label={activeGenre !== null && activeGenre !== slice.data.genre}
+                class:message-action-label={isMessageThreeAction(slice.data.genre)}
+                class:message-adventure-label={isMessageThreeAdventure(slice.data.genre)}
                 style="font-size: 15px;"
                 x={label.textX}
                 y={label.lineEnd[1] + 3}
@@ -256,6 +266,8 @@
               <path
                 class:active-slice={activeGenre === slice.data.genre}
                 class:inactive-slice={activeGenre !== null && activeGenre !== slice.data.genre}
+                class:message-action-slice={isMessageThreeAction(slice.data.genre)}
+                class:message-adventure-slice={isMessageThreeAdventure(slice.data.genre)}
                 d={piePath(slice)}
                 fill={color(slice.data.genre)}
                 onmouseenter={() => (hoveredGenre = slice.data.genre)}
@@ -273,6 +285,8 @@
               <text
                 class:active-pie-label={activeGenre === slice.data.genre}
                 class:inactive-pie-label={activeGenre !== null && activeGenre !== slice.data.genre}
+                class:message-action-label={isMessageThreeAction(slice.data.genre)}
+                class:message-adventure-label={isMessageThreeAdventure(slice.data.genre)}
                 style="font-size: 15px;"
                 x={label.textX}
                 y={label.lineEnd[1] + 3}
@@ -292,31 +306,35 @@
   <div class="details" aria-live="polite">
     {#if activeRow}
       <h3>{activeRow.genre}</h3>
-      <div class="detail-columns">
-        <div>
-          <h4>Top indie games</h4>
-          {#if activeRow.topIndie.length}
-            <ol>
-              {#each activeRow.topIndie as game}
-                <li><span>{game.name}</span><small>{formatReviews(totalReviews(game))} reviews</small></li>
-              {/each}
-            </ol>
-          {:else}
-            <p class="empty">No indie games in this genre.</p>
-          {/if}
-        </div>
-        <div>
-          <h4>Top non-indie games</h4>
-          {#if activeRow.topNonIndie.length}
-            <ol>
-              {#each activeRow.topNonIndie as game}
-                <li><span>{game.name}</span><small>{formatReviews(totalReviews(game))} reviews</small></li>
-              {/each}
-            </ol>
-          {:else}
-            <p class="empty">No non-indie games in this genre.</p>
-          {/if}
-        </div>
+      <div class="detail-grid">
+        <h4>Top indie games</h4>
+        {#if activeRow.topIndie.length}
+          {#each activeRow.topIndie as game}
+            <div class="game-card">
+              {#if game.header_image}
+                <img src={game.header_image} alt={`${game.name} header image`} />
+              {/if}
+              <span class="game-title">{game.name}</span>
+              <span class="game-meta">{formatReviews(totalReviews(game))} reviews</span>
+            </div>
+          {/each}
+        {:else}
+          <p class="empty">No indie games in this genre.</p>
+        {/if}
+        <h4>Top non-indie games</h4>
+        {#if activeRow.topNonIndie.length}
+          {#each activeRow.topNonIndie as game}
+            <div class="game-card">
+              {#if game.header_image}
+                <img src={game.header_image} alt={`${game.name} header image`} />
+              {/if}
+              <span class="game-title">{game.name}</span>
+              <span class="game-meta">{formatReviews(totalReviews(game))} reviews</span>
+            </div>
+          {/each}
+        {:else}
+          <p class="empty">No non-indie games in this genre.</p>
+        {/if}
       </div>
     {/if}
   </div>
@@ -427,6 +445,16 @@
     stroke-width: 1.5;
   }
 
+  .message-highlight {
+    stroke: #dc2626;
+    stroke-width: 2.5;
+  }
+
+  .message-highlight-label {
+    fill: #dc2626;
+    font-weight: 800;
+  }
+
   .inactive-segment,
   .inactive-slice {
     opacity: 0.22;
@@ -436,6 +464,28 @@
     opacity: 1;
     stroke: #0f172a;
     stroke-width: 2.5;
+  }
+
+  .message-action-slice {
+    opacity: 1;
+    stroke: #d4af37;
+    stroke-width: 2.5;
+  }
+
+  .message-adventure-slice {
+    opacity: 1;
+    stroke: #c0c0c0;
+    stroke-width: 2.5;
+  }
+
+  .message-action-label {
+    fill: #a16207 !important;
+    font-weight: 800;
+  }
+
+  .message-adventure-label {
+    fill: #6b7280 !important;
+    font-weight: 800;
   }
 
   polyline {
@@ -497,7 +547,7 @@
   .details {
     border-top: 1px solid #e2e8f0;
     box-sizing: border-box;
-    height: 10rem;
+    height: 13rem;
     margin-top: 0.6rem;
     overflow: hidden;
     padding-top: 0.8rem;
@@ -508,33 +558,51 @@
     margin-bottom: 0.45rem;
   }
 
-  .detail-columns {
+  .detail-grid {
     display: grid;
-    gap: 1rem;
-    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem 0.65rem;
+    grid-template-columns: max-content repeat(3, minmax(0, 1fr));
   }
 
-  .detail-columns h4 {
+  .detail-grid h4 {
+    align-self: center;
     color: #475569;
     font-size: 0.8rem;
     margin-bottom: 0.25rem;
   }
 
-  ol {
-    margin: 0;
-    padding-left: 1.3rem;
+  .game-card {
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
-  li {
+  .game-card img {
+    border-radius: 0.25rem;
+    box-shadow: 0 1px 3px #0f172a33;
+    display: block;
+    height: 2.25rem;
+    object-fit: cover;
+    width: 4rem;
+  }
+
+  .game-title {
     color: #334155;
-    font-size: 0.8rem;
-    margin-bottom: 0.18rem;
-    padding-left: 0.15rem;
+    display: block;
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1.15;
   }
 
-  li small {
+  .game-meta {
     color: #64748b;
-    margin-left: 0.35rem;
+    display: block;
+    font-size: 0.68rem;
+    line-height: 1.15;
+    white-space: nowrap;
   }
 
   .empty {
@@ -551,6 +619,15 @@
     .pies {
       justify-content: center;
       margin-top: 0.8rem;
+    }
+
+    .details {
+      height: auto;
+      min-height: 13rem;
+    }
+
+    .detail-grid {
+      grid-template-columns: max-content repeat(3, minmax(0, 1fr));
     }
   }
 </style>

@@ -14,7 +14,7 @@
   const margin = { top: 48, right: 28, bottom: 66, left: 72 };
   const totalReviews = (game: SteamGame) => game.positive_reviews + game.negative_reviews;
   const isIndie = (game: SteamGame) => [...game.genres, ...game.tags].some((value) => value.trim().toLowerCase() === 'indie');
-  const successThresholdMax = $derived(Math.max(1_000, Math.ceil((d3.max(games, totalReviews) ?? 0) / 1_000) * 1_000));
+  const successThresholdMax = 2_000_000;
   const successThreshold = $derived(Math.min(selectedSuccessThreshold, successThresholdMax));
   const setSuccessThreshold = (value: number) => {
     if (Number.isFinite(value)) selectedSuccessThreshold = Math.round(Math.max(0, Math.min(value, successThresholdMax)));
@@ -85,13 +85,6 @@
   ]);
   const formatAverage = d3.format('.2f');
   const formatCount = d3.format(',');
-  const rocksteadyGames = $derived(games
-    .filter((game) => game.developer.toLocaleLowerCase().includes('rocksteady'))
-    .sort((a, b) => (a.release_date?.getTime() ?? Number.MAX_SAFE_INTEGER) - (b.release_date?.getTime() ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)));
-  const rockstarGames = $derived(games
-    .filter((game) => game.developer.toLocaleLowerCase().includes('rockstar'))
-    .sort((a, b) => (a.release_date?.getTime() ?? Number.MAX_SAFE_INTEGER) - (b.release_date?.getTime() ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)));
-  const formatDate = (game: SteamGame) => game.release_date?.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) ?? 'Unknown date';
 </script>
 
 <section class="visualization" aria-labelledby="developer-success-title">
@@ -112,14 +105,7 @@
       <div class="pie-panel"><h3>After a successful indie game</h3><p class="panel-note">Indie developers with at least one indie game above the threshold</p><svg viewBox={`0 0 ${pieSize} ${pieSize + 30}`} role="img" aria-label="Distribution of additional successful games made by successful indie developers"><title>Additional successful games by successful indie developer</title><g transform={`translate(${pieSize / 2} ${pieCenterY})`}>{#each slices as slice}<path d={arc(slice) ?? ''} fill={pieColor(slice.data.label)} stroke="white" stroke-width="2"><title>{slice.data.description}: {formatCount(slice.data.value)} developers</title></path>{/each}</g><g class="legend" transform={`translate(${pieSize / 2 - 63} ${pieSize - 2})`}>{#each pieData as datum, index}<g transform={`translate(${(index % 3) * 72 - 72} ${Math.floor(index / 3) * 20})`}><rect width="10" height="10" rx="2" fill={pieColor(datum.label)} /><text x="15" y="9">{datum.label}: {datum.value}</text></g>{/each}</g></svg></div>
       <div class="pie-panel"><h3>After a successful non-indie game</h3><p class="panel-note">Non-indie developers with at least one game above the threshold</p><svg viewBox={`0 0 ${pieSize} ${pieSize + 30}`} role="img" aria-label="Distribution of additional successful games made by successful non-indie developers"><title>Additional successful games by successful non-indie developer</title><g transform={`translate(${pieSize / 2} ${pieCenterY})`}>{#each nonIndieSlices as slice}<path d={arc(slice) ?? ''} fill={pieColor(slice.data.label)} stroke="white" stroke-width="2"><title>{slice.data.description}: {formatCount(slice.data.value)} developers</title></path>{/each}</g><g class="legend" transform={`translate(${pieSize / 2 - 63} ${pieSize - 2})`}>{#each nonIndiePieData as datum, index}<g transform={`translate(${(index % 3) * 72 - 72} ${Math.floor(index / 3) * 20})`}><rect width="10" height="10" rx="2" fill={pieColor(datum.label)} /><text x="15" y="9">{datum.label}: {datum.value}</text></g>{/each}</g></svg></div>
     </div>
-    <div class="debug-panel">
-      <div class="debug-heading"><div><h3>Rocksteady games</h3><p class="panel-note">Debug list for developers containing “Rocksteady”</p></div><span class="debug-count">{rockstarGames.length} games</span></div>
-      {#if rockstarGames.length === 0}
-        <p class="empty-debug">No Rocksteady games found in the loaded CSV.</p>
-      {:else}
-        <div class="table-wrap"><table><thead><tr><th>Game</th><th>Release date</th><th>Reviews</th><th>Indie</th><th>Successful</th></tr></thead><tbody>{#each rockstarGames as game}<tr><td>{game.name}</td><td>{formatDate(game)}</td><td>{formatCount(totalReviews(game))}</td><td>{isIndie(game) ? 'Yes' : 'No'}</td><td>{isSuccessful(game) ? 'Yes' : 'No'}</td></tr>{/each}</tbody></table></div>
-      {/if}
-    </div><p class="method">A game is indie when either its genre or tag is exactly “Indie.” Developers are grouped case-insensitively; repeat success is counted after each developer’s first successful indie game by release date, including successful games in any genre.</p>
+    <p class="method">A game is indie when either its genre or tag is exactly “Indie.” Developers are grouped case-insensitively; repeat success is counted after each developer’s first successful indie game by release date, including successful games in any genre.</p>
   {/if}
 </section>
 
@@ -132,8 +118,6 @@
   .gridline { stroke: #e5e7eb; stroke-dasharray: 3 4; } .axis { stroke: #9ca3af; } .tick, .bar-count, .legend text { fill: #6b7280; font-size: 10px; } .axis-label { fill: #4b5563; font-size: 11px; } .bar-label { fill: #374151; font-size: 10px; font-weight: 700; } .bar-value { fill: #111827; font-size: 12px; font-weight: 800; } .bar { transition: opacity 160ms ease; } .bar:hover { opacity: .78; } .method { margin: .25rem 0 0; font-size: .73rem; } .empty { min-height: 8rem; display: grid; place-items: center; color: #6b7280; }
   @media (max-width: 720px) { .heading { flex-direction: column; } .charts { grid-template-columns: 1fr; } .pie-panel { padding-top: .7rem; } }
 </style>
-
-
 
 
 

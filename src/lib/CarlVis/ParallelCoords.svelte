@@ -20,7 +20,7 @@
   };
   const annotationTexts = {
     price: 'Price range from $0 to $30',
-    sentiment: 'Positive sentiment from 80% to 100%'
+    sentiment: 'Positive sentiment from 80%'
   };
   const margin = { top: 62, right: 34, bottom: 28, left: 34 };
   const innerHeight = $derived(height - margin.top - margin.bottom);
@@ -139,6 +139,7 @@
     <div class="legend"><span class="legend-line indie"></span> Indie <span class="legend-line"></span> Other</div>
   </div>
 
+  <div class="chart-layout">
   <svg {width} {height} aria-label="Parallel coordinates chart of popular Steam games">
     {#each dimensions as dimension}
       {@const axisX = xScale(dimension) ?? 0}
@@ -189,12 +190,16 @@
 
   <div class="selection" aria-live="polite">
     {#if hoveredGame}
+      {#if hoveredGame.header_image}
+        <img class="hovered-game-image" src={hoveredGame.header_image} alt={`${hoveredGame.name} header image`} />
+      {/if}
       <strong>{hoveredGame.name}</strong>
       <span>{primaryGenre(hoveredGame)} · {isIndie(hoveredGame) ? 'Indie' : 'Other'}</span>
       <span>${hoveredGame.price_no_sales.toFixed(2)} · {hours(hoveredGame.median_playtime).toFixed(1)}h median playtime · {d3.format(',')(totalReviews(hoveredGame))} reviews · {d3.format('.1%')(sentiment(hoveredGame))} positive</span>
     {:else}
       <span>Hover over a line to highlight the game it represents.</span>
     {/if}
+  </div>
   </div>
 </section>
 
@@ -243,6 +248,14 @@
     height: auto;
     max-width: 100%;
     overflow: visible;
+  }
+
+  .chart-layout {
+    align-items: stretch;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 0.34fr);
+    margin-top: 0.75rem;
   }
 
   .axis {
@@ -309,18 +322,48 @@
   }
 
   .selection {
-    align-items: baseline;
+    align-items: flex-start;
     background: #f8fafc;
     border-left: 3px solid #94a3b8;
+    border-radius: 0.35rem;
+    box-sizing: border-box;
     color: #475569;
     display: flex;
+    flex-direction: column;
     flex-wrap: wrap;
-    gap: 0.25rem 0.7rem;
-    min-height: 1.4rem;
+    gap: 0.45rem;
+    justify-content: center;
+    min-height: 0;
     padding: 0.45rem 0.65rem;
   }
 
   .selection strong {
     color: #0f172a;
+  }
+
+  .hovered-game-image {
+    align-self: stretch;
+    border-radius: 0.25rem;
+    box-shadow: 0 1px 3px #0f172a33;
+    display: block;
+    height: auto;
+    object-fit: cover;
+    width: 100%;
+  }
+
+  @media (max-width: 850px) {
+    .chart-layout {
+      display: block;
+    }
+
+    .selection {
+      margin-top: 0.75rem;
+      min-height: 3.3rem;
+    }
+
+    .hovered-game-image {
+      align-self: flex-start;
+      max-width: 18rem;
+    }
   }
 </style>
