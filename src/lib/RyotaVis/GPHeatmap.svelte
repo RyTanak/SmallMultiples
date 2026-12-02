@@ -3,8 +3,8 @@
   import type { SteamGame } from '../../types';
   import { featuredGameIds, isFeaturedGame } from './featuredGames';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number };
-  let { games, width = 620, height = 420, messageIndex }: Props = $props();
+  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number; explorationGame?: SteamGame | null };
+  let { games, width = 620, height = 420, messageIndex, explorationGame = null }: Props = $props();
   let metric = $state<'reviews' | 'sales'>('reviews');
   $effect(() => {
     if (messageIndex !== undefined) metric = messageIndex === 0 ? 'reviews' : 'sales';
@@ -93,6 +93,18 @@
   const isFeaturedGenre = (genre: string, panelIndex?: number) =>
     featuredInfo !== null && (panelIndex === undefined || featuredInfo.panelIndex === panelIndex) &&
     featuredInfo.locations.some((location) => location.genre === genre);
+  const explorationInfo = $derived.by(() => {
+    if (!explorationGame) return null;
+    const panelIndex = isIndie(explorationGame) ? 0 : 1;
+    const priceIndex = priceBucket(explorationGame);
+    const genresInChart = panels[panelIndex].rows
+      .filter((row) => explorationGame.genres.includes(row.genre))
+      .map((row) => row.genre);
+    return { panelIndex, priceIndex, genres: genresInChart };
+  });
+  const isExplorationCell = (genre: string, panelIndex: number, columnIndex: number) =>
+    explorationInfo !== null && explorationInfo.panelIndex === panelIndex &&
+    explorationInfo.priceIndex === columnIndex && explorationInfo.genres.includes(genre);
   $effect(() => {
     if (featuredGame && !merged && chartScroll) {
       chartScroll.scrollLeft = isIndie(featuredGame) ? 0 : chartScroll.scrollWidth - chartScroll.clientWidth;
@@ -152,6 +164,10 @@
 {#snippet featuredOutline(x: number, y: number, indie: boolean)}
   <rect class="featured-outline featured-halo" x={x + 2} y={y + 2} width={cellWidth - 7} height={rowHeight - 7} rx="3" />
   <rect class="featured-outline" class:non-indie={!indie} x={x + 2} y={y + 2} width={cellWidth - 7} height={rowHeight - 7} rx="3" />
+{/snippet}
+{#snippet explorationOutline(x: number, y: number)}
+  <rect class="exploration-outline exploration-halo" x={x + 1} y={y + 1} width={cellWidth - 5} height={rowHeight - 5} rx="3" />
+  <rect class="exploration-outline" x={x + 1} y={y + 1} width={cellWidth - 5} height={rowHeight - 5} rx="3" />
 {/snippet}
 
 <section class="genre-price">
@@ -217,15 +233,20 @@
         {/each}
         {#each panel.rows as row, rowIndex}
           {@const featuredGenre = isFeaturedGenre(row.genre, panelIndex)}
+          {@const exploredGenre = explorationInfo?.panelIndex === panelIndex && explorationInfo.genres.includes(row.genre)}
           <text x={left - 10} y={top + rowIndex * rowHeight + rowHeight / 2} dominant-baseline="middle" text-anchor="end" class="row-label" class:featured-genre={featuredGenre} class:non-indie={panelIndex === 1}>{row.genre}</text>
           {#each row.cells as cell, columnIndex}
             {@const highlighted = featuredGenre && featuredInfo?.priceIndex === columnIndex}
+            {@const explored = exploredGenre && explorationInfo?.priceIndex === columnIndex}
             <g>
-              <title>{row.genre} · {cell.label}: {cell.value === null ? 'No data' : percent(cell.value)}; {cell.count} games; {metric === 'reviews' ? `${cell.reviews.toLocaleString()} reviews` : `${cell.estimatedOwners.toLocaleString()} estimated owners`}{highlighted ? `; includes ${featuredGame?.name}` : ''}</title>
-              <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" fill={cell.value === null ? '#e5e7eb' : interpolateBlues(colorPosition(cell.value))} role="button" tabindex={merged ? -1 : 0} aria-label={`${row.genre}, ${cell.label}: ${cell.value === null ? 'No data' : percent(cell.value)}${highlighted ? `; includes ${featuredGame?.name}` : ''}`} aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} onclick={() => { if (!merged) selectedCell = { rowIndex, columnIndex }; }} onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && !merged) { event.preventDefault(); selectedCell = { rowIndex, columnIndex }; } }} />
+              <title>{row.genre} · {cell.label}: {cell.value === null ? 'No data' : percent(cell.value)}; {cell.count} games; {metric === 'reviews' ? `${cell.reviews.toLocaleString()} reviews` : `${cell.estimatedOwners.toLocaleString()} estimated owners`}{highlighted ? `; includes ${featuredGame?.name}` : ''}{explored ? `; includes ${explorationGame?.name}` : ''}</title>
+              <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" fill={cell.value === null ? '#e5e7eb' : interpolateBlues(colorPosition(cell.value))} role="button" tabindex={merged ? -1 : 0} aria-label={`${row.genre}, ${cell.label}: ${cell.value === null ? 'No data' : percent(cell.value)}${highlighted ? `; includes ${featuredGame?.name}` : ''}${explored ? `; includes ${explorationGame?.name}` : ''}`} aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} onclick={() => { if (!merged) selectedCell = { rowIndex, columnIndex }; }} onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && !merged) { event.preventDefault(); selectedCell = { rowIndex, columnIndex }; } }} />
               <text class="cell-value" x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.value !== null && colorPosition(cell.value) > 0.6 ? 'white' : '#172033'}>{cell.value === null ? '—' : percent(cell.value)}</text>
               {#if highlighted}
                 {@render featuredOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight, panelIndex === 0)}
+              {/if}
+              {#if explored}
+                {@render explorationOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight)}
               {/if}
             </g>
           {/each}
@@ -241,9 +262,11 @@
           {/each}
           {#each differences as row, rowIndex}
             {@const featuredGenre = isFeaturedGenre(row.genre)}
+            {@const exploredGenre = explorationInfo?.genres.includes(row.genre)}
             <text x={left - 10} y={top + rowIndex * rowHeight + rowHeight / 2} dominant-baseline="middle" text-anchor="end" class="row-label" class:featured-genre={featuredGenre} class:non-indie={featuredInfo?.panelIndex === 1}>{row.genre}</text>
             {#each row.cells as cell, columnIndex}
               {@const highlighted = featuredGenre && featuredInfo?.priceIndex === columnIndex}
+              {@const explored = exploredGenre && explorationInfo?.priceIndex === columnIndex}
               <g>
                 <title>{`${row.genre}, ${cell.label}. Indie: ${cell.indie === null ? 'No data' : percent(cell.indie)}. Non-indie: ${cell.nonIndie === null ? 'No data' : percent(cell.nonIndie)}. Difference: ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}.`}{highlighted ? ` Includes ${featuredGame?.name}.` : ''}</title>
                 <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
@@ -257,6 +280,9 @@
                 <text x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.delta !== null && Math.abs(cell.delta) / differenceLimit > 0.65 ? 'white' : '#172033'}>{cell.delta === null ? '?' : percentagePoints(cell.delta)}</text>
                 {#if highlighted}
                   {@render featuredOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight, featuredInfo?.panelIndex === 0)}
+                {/if}
+                {#if explored}
+                  {@render explorationOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight)}
                 {/if}
               </g>
             {/each}
@@ -360,6 +386,8 @@
   .featured-outline { fill: none; stroke: #ea580c; stroke-width: 2; }
   .featured-outline.non-indie { stroke: #0284c7; }
   .featured-outline.featured-halo { stroke: white; stroke-width: 4; }
+  .exploration-outline { fill: none; stroke: #16a34a; stroke-width: 2.5; }
+  .exploration-outline.exploration-halo { stroke: white; stroke-width: 5; }
   .heatmap-panel rect[role="button"] { cursor: pointer; }
   .heatmap-panel rect[role="button"]:focus-visible { outline: 2px solid #172033; outline-offset: 2px; }
   .heatmap-panel rect[role="button"].selected { stroke: #172033; stroke-width: 2; }

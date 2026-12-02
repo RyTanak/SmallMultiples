@@ -2,10 +2,10 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number };
+  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number; explorationGame?: SteamGame | null };
   type Dimension = 'price' | 'medianPlaytime' | 'genre' | 'reviews' | 'sentiment';
 
-  let { games, width = 760, height = 500, messageIndex = 0 }: Props = $props();
+  let { games, width = 760, height = 500, messageIndex = 0, explorationGame = null }: Props = $props();
 
   // Raise this value to show fewer games, or lower it to include more.
   const MIN_TOTAL_REVIEWS = 10_000;
@@ -31,12 +31,13 @@
   const primaryGenre = (game: SteamGame) => game.genres[0] ?? game.tags[0] ?? 'Unknown';
   const hours = (minutes: number) => minutes / 60;
 
-  const subset = $derived(
-    games
+  const subset = $derived.by(() => {
+    const ranked = games
       .filter((game) => totalReviews(game) >= MIN_TOTAL_REVIEWS)
       .sort((a, b) => totalReviews(b) - totalReviews(a))
-      .slice(0, MAX_GAMES)
-  );
+      .slice(0, MAX_GAMES);
+    return [...ranked, ...(explorationGame && !ranked.some((game) => game.app_id === explorationGame.app_id) ? [explorationGame] : [])];
+  });
   const genreDomain = $derived(
     [...new Set(subset.map(primaryGenre))].sort((a, b) => a.localeCompare(b))
   );
@@ -176,6 +177,7 @@
       <path
         d={pathFor(game)}
         class:indie-line={isIndie(game)}
+        class:exploration-line={explorationGame?.app_id === game.app_id}
         class:hovered={hoveredGame?.app_id === game.app_id}
         class:dimmed={hoveredGame !== null && hoveredGame.app_id !== game.app_id}
         onmouseenter={() => (hoveredGame = game)}
@@ -315,6 +317,13 @@
   path.hovered.indie-line {
     stroke: #ea580c;
     stroke-width: 4;
+  }
+
+  path.exploration-line {
+    opacity: 1;
+    stroke: #16a34a;
+    stroke-width: 4;
+    stroke-dasharray: 6 3;
   }
 
   path.dimmed {

@@ -2,7 +2,7 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number; showTrendLines?: boolean };
+  type Props = { games: SteamGame[]; width?: number; height?: number; showTrendLines?: boolean; explorationGame?: SteamGame | null };
   type Category = 'indie' | 'nonIndie';
   type PriceBand = { price: number; game: SteamGame };
   type YearSummary = { year: number; indie: PriceBand[]; nonIndie: PriceBand[] };
@@ -11,7 +11,7 @@
   type DotPoint = PricePoint & { category: Category; rank: number; overlap: boolean };
   type TrendLine = { category: Category; startYear: number; endYear: number; startPrice: number; endPrice: number };
 
-  let { games, width = 760, height = 430, showTrendLines = false }: Props = $props();
+  let { games, width = 760, height = 430, showTrendLines = false, explorationGame = null }: Props = $props();
 
   // Raise this value to show fewer games, or lower it to include more.
   const MIN_TOTAL_REVIEWS = 3_000;
@@ -109,13 +109,19 @@
     });
   });
 
-  const years = $derived(yearSummaries.map((summary) => summary.year));
+  const years = $derived([
+    ...new Set([
+      ...yearSummaries.map((summary) => summary.year),
+      ...(explorationGame?.release_date ? [explorationGame.release_date.getFullYear()] : [])
+    ])
+  ].sort((a, b) => a - b));
   const maxPrice = $derived(
     Math.max(
       1,
       d3.max(yearSummaries, (summary) =>
         d3.max([...summary.indie, ...summary.nonIndie], (band) => band.price)
-      ) ?? 1
+      ) ?? 1,
+      explorationGame?.price_no_sales ?? 0
     )
   );
   const xScale = $derived(d3.scalePoint<number>().domain(years).range([margin.left, width - margin.right]));
@@ -158,6 +164,11 @@
       }))
       .sort((a, b) => a.rank - b.rank);
   });
+  const explorationPoint = $derived(
+    explorationGame?.release_date
+      ? { year: explorationGame.release_date.getFullYear(), price: explorationGame.price_no_sales }
+      : null
+  );
   const trendLines = $derived.by(() =>
     categories.flatMap((category): TrendLine[] => {
       const points = dotPoints.filter((point) => point.category === category && point.year >= TREND_START_YEAR);
@@ -261,6 +272,12 @@
         </circle>
     {/each}
 
+    {#if explorationPoint}
+      <circle class="exploration-dot" cx={xScale(explorationPoint.year)} cy={yScale(explorationPoint.price)} r="8" role="img" aria-label={`${explorationGame?.name} exploration point`}>
+        <title>{explorationGame?.name}: {formatPrice(explorationPoint.price)} in {explorationPoint.year}</title>
+      </circle>
+    {/if}
+
     <text class="axis-label" x={width / 2} y={height - 5} text-anchor="middle">Release year</text>
     <text class="axis-label" transform={`translate(14 ${height / 2}) rotate(-90)`} text-anchor="middle">Price (USD)</text>
   </svg>
@@ -329,6 +346,7 @@
   } */
   .dimmed-dot { opacity: 0.18; }
   .selected-dot { opacity: 1; stroke: #0f172a; stroke-width: 2.5; }
+  .exploration-dot { fill: #16a34a; stroke: #fff; stroke-width: 2.5; }
   .legend { color: #64748b; font-size: 0.78rem; text-align: center; }
   .legend-dot { border-radius: 50%; display: inline-block; height: 0.65rem; margin: 0 0.3rem 0 0.8rem; vertical-align: middle; width: 0.65rem; }
   .legend-dot:first-child { margin-left: 0; }

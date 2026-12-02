@@ -3,11 +3,11 @@
   import type { SteamGame } from '../../types';
   import { isFeaturedGame as isFeatured } from './featuredGames';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number; analysisInset?: number; navigationReady?: boolean; onexit?: () => void };
+  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number; analysisInset?: number; navigationReady?: boolean; onexit?: () => void; explorationGame?: SteamGame | null };
   type GameType = 'all' | 'indie' | 'non-indie';
   type SelectedPoint = { game: SteamGame; chart: 'reviews' | 'sentiment' | 'playtime' };
 
-  let { games, width = 1240, height = 420, messageIndex, analysisInset = 0, navigationReady = true, onexit }: Props = $props();
+  let { games, width = 1240, height = 420, messageIndex, analysisInset = 0, navigationReady = true, onexit, explorationGame = null }: Props = $props();
   let reviewsSection = $state<HTMLElement>();
   let playtimeSection = $state<HTMLElement>();
   let sentimentSection = $state<HTMLElement>();
@@ -69,7 +69,10 @@
       return shuffle(group).slice(0, Math.round(group.length * 0.4));
     };
     const featuredGames = eligibleGames.filter(isFeatured);
-    return Array.from(new Set([...sample(true), ...sample(false), ...featuredGames]), (game) => ({ game }));
+    const exploration = explorationGame && eligibleGames.some((game) => game.app_id === explorationGame.app_id)
+      ? [explorationGame]
+      : [];
+    return Array.from(new Set([...sample(true), ...sample(false), ...featuredGames, ...exploration]), (game) => ({ game }));
   });
   const maxReviews = $derived(d3.max(sampledPoints, ({ game }) => reviewCount(game)) ?? 1);
   type PlotZoom = { x: [number, number]; y: [number, number] };
@@ -152,7 +155,8 @@
     withinPlot(playtimePriceX(game.price_no_sales), playtimeY(game.avg_playtime_forever)) &&
     withinPlot(reviewCountX(reviewCount(game)), sentimentY(positiveReviewPercent(game)));
   const rangePoints = $derived(sampledPoints.filter(({ game }) =>
-    meetsReviewThreshold(game) && game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice &&
+    (game.app_id === explorationGame?.app_id || meetsReviewThreshold(game)) &&
+    (game.app_id === explorationGame?.app_id || (game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice)) &&
     matchesGameType(game) && visibleInAllPlots(game)));
   function setMinimumReviews(value: number) {
     if (!Number.isFinite(value)) return;
@@ -206,6 +210,7 @@
   };
   // Draw featured points over regular points, and the current selection over both.
   const pointPriority = (game: SteamGame) => isSelected(game) ? 2 : isFeatured(game) ? 1 : 0;
+  const isExploration = (game: SteamGame) => explorationGame?.app_id === game.app_id;
   const orderedPoints = $derived([...rangePoints].sort((a, b) => pointPriority(a.game) - pointPriority(b.game)));
   // Use exactly the same games for points, hexbins, and linked selection.
   const reviewPoints = $derived(orderedPoints);
@@ -539,9 +544,13 @@
                 </g>
                 {#if hexbinMode}
                   {@render hexbinPlot(reviewHexbins, `${chartId}-reviews-${group.id}-hexbin`, group, 'reviews', reviewBinMax)}
+                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
+                    <circle class="exploration-ring" cx={reviewsX(explorationGame.price_no_sales)} cy={reviewsY(reviewCount(explorationGame))} r="10" aria-hidden="true" />
+                  {/if}
                 {:else}
                   {#each panelPoints as point}
                     <circle
+                      class:exploration-point={isExploration(point.game)}
                       cx={reviewsX(point.game.price_no_sales)}
                       cy={reviewsY(reviewCount(point.game))}
                       r={isHighlighted(point.game) ? 4 : 2.5}
@@ -559,6 +568,9 @@
                       {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
                   {/each}
+                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
+                    <circle class="exploration-ring" cx={reviewsX(explorationGame.price_no_sales)} cy={reviewsY(reviewCount(explorationGame))} r="10" aria-hidden="true" />
+                  {/if}
                   {@render pointCallouts(reviewPositions, group, 'reviews')}
                 {/if}
                 {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
@@ -603,9 +615,13 @@
                 </g>
                 {#if hexbinMode}
                   {@render hexbinPlot(playtimeHexbins, `${chartId}-playtime-${group.id}-hexbin`, group, 'playtime', playtimeBinMax)}
+                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
+                    <circle class="exploration-ring" cx={playtimePriceX(explorationGame.price_no_sales)} cy={playtimeY(explorationGame.avg_playtime_forever)} r="10" aria-hidden="true" />
+                  {/if}
                 {:else}
                   {#each panelPoints as point}
                     <circle
+                      class:exploration-point={isExploration(point.game)}
                       cx={playtimePriceX(point.game.price_no_sales)}
                       cy={playtimeY(point.game.avg_playtime_forever)}
                       r={isHighlighted(point.game) ? 4 : 2.5}
@@ -623,6 +639,9 @@
                       {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
                   {/each}
+                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
+                    <circle class="exploration-ring" cx={playtimePriceX(explorationGame.price_no_sales)} cy={playtimeY(explorationGame.avg_playtime_forever)} r="10" aria-hidden="true" />
+                  {/if}
                   {@render pointCallouts(playtimePositions, group, 'playtime')}
                 {/if}
                 {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
@@ -667,9 +686,13 @@
                 </g>
                 {#if hexbinMode}
                   {@render hexbinPlot(sentimentHexbins, `${chartId}-sentiment-${group.id}-hexbin`, group, 'sentiment', sentimentBinMax)}
+                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
+                    <circle class="exploration-ring" cx={reviewCountX(reviewCount(explorationGame))} cy={sentimentY(positiveReviewPercent(explorationGame))} r="10" aria-hidden="true" />
+                  {/if}
                 {:else}
                   {#each panelPoints as point}
                     <circle
+                      class:exploration-point={isExploration(point.game)}
                       cx={reviewCountX(reviewCount(point.game))}
                       cy={sentimentY(positiveReviewPercent(point.game))}
                       r={isHighlighted(point.game) ? 4 : 2.5}
@@ -687,6 +710,9 @@
                       {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
                   {/each}
+                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
+                    <circle class="exploration-ring" cx={reviewCountX(reviewCount(explorationGame))} cy={sentimentY(positiveReviewPercent(explorationGame))} r="10" aria-hidden="true" />
+                  {/if}
                   {@render pointCallouts(sentimentPositions, group, 'sentiment')}
                 {/if}
                 {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
@@ -823,6 +849,8 @@
   .tooltip rect { fill: #172033; stroke: white; stroke-width: 1; }
   .tooltip text { fill: white; font-size: 11px; }
   .tooltip text:first-of-type { font-weight: 700; }
+  .exploration-point { fill: #16a34a; stroke: #166534; stroke-width: 2.5; }
+  .exploration-ring { fill: none; stroke: #16a34a; stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; }
   @media (max-width: 900px) {
     .point-count { margin-left: 0; }
   }

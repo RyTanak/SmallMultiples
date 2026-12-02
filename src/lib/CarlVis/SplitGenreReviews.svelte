@@ -2,7 +2,7 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number; messageIndex?: number };
+  type Props = { games: SteamGame[]; width?: number; messageIndex?: number; explorationGame?: SteamGame | null };
   type GenreRow = {
     genre: string;
     indieReviews: number;
@@ -18,7 +18,7 @@
     textAnchor: 'start' | 'end';
   };
 
-  let { games, width = 1040, messageIndex = 0 }: Props = $props();
+  let { games, width = 1040, messageIndex = 0, explorationGame = null }: Props = $props();
 
   const TOP_GENRE_COUNT = 10;
   const highlightedGenres = new Set(['casual', 'simulation', 'early access']);
@@ -42,10 +42,12 @@
         counts.set(genre, (counts.get(genre) ?? 0) + 1)
       );
     });
-    return [...counts.entries()]
+    const ranked = [...counts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, TOP_GENRE_COUNT)
       .map(([genre]) => genre);
+    const explorationGenres = explorationGame?.genres.filter((genre) => !isIndieGenre(genre)) ?? [];
+    return [...new Set([...ranked, ...explorationGenres])];
   });
 
   // A game with multiple top genres contributes its review total to each matching genre.
@@ -93,6 +95,7 @@
   const isMessageHighlight = (genre: string) => messageIndex === 1 && highlightedGenres.has(genre.trim().toLowerCase());
   const isMessageThreeAction = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'action';
   const isMessageThreeAdventure = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'adventure';
+  const isExplorationGenre = (genre: string) => explorationGame?.genres.includes(genre) ?? false;
   const piePath = (slice: d3.PieArcDatum<GenreRow>) => arc(slice) ?? '';
   const pieLabel = (slice: d3.PieArcDatum<GenreRow>) => {
     const [x, y] = labelArc.centroid(slice);
@@ -167,13 +170,14 @@
           {@const y = rowY(row.genre)}
           {@const band = yScale.bandwidth()}
           {@const indieWidth = segmentWidth(row.indieReviews)}
-          <text class:active-label={activeGenre === row.genre} class:message-highlight-label={isMessageHighlight(row.genre)} class="genre-label" x={barMargin.left - 10} y={y + band / 2 + 4} text-anchor="end">
+          <text class:active-label={activeGenre === row.genre} class:message-highlight-label={isMessageHighlight(row.genre)} class:exploration-label={isExplorationGenre(row.genre)} class="genre-label" x={barMargin.left - 10} y={y + band / 2 + 4} text-anchor="end">
             {row.genre}
           </text>
           <rect
             class:active-segment={activeGenre === row.genre}
             class:inactive-segment={activeGenre !== null && activeGenre !== row.genre}
             class:message-highlight={isMessageHighlight(row.genre)}
+            class:exploration-segment={isExplorationGenre(row.genre)}
             class="non-indie-segment"
             x={barMargin.left}
             y={y}
@@ -190,6 +194,7 @@
             class:active-segment={activeGenre === row.genre}
             class:inactive-segment={activeGenre !== null && activeGenre !== row.genre}
             class:message-highlight={isMessageHighlight(row.genre)}
+            class:exploration-segment={isExplorationGenre(row.genre)}
             class="indie-segment"
             x={barMargin.left + segmentWidth(row.nonIndieReviews)}
             y={y}
@@ -225,6 +230,7 @@
                 class:inactive-slice={activeGenre !== null && activeGenre !== slice.data.genre}
                 class:message-action-slice={isMessageThreeAction(slice.data.genre)}
                 class:message-adventure-slice={isMessageThreeAdventure(slice.data.genre)}
+                class:exploration-slice={isExplorationGenre(slice.data.genre)}
                 d={piePath(slice)}
                 fill={color(slice.data.genre)}
                 onmouseenter={() => (hoveredGenre = slice.data.genre)}
@@ -244,6 +250,7 @@
                 class:inactive-pie-label={activeGenre !== null && activeGenre !== slice.data.genre}
                 class:message-action-label={isMessageThreeAction(slice.data.genre)}
                 class:message-adventure-label={isMessageThreeAdventure(slice.data.genre)}
+                class:exploration-label={isExplorationGenre(slice.data.genre)}
                 style="font-size: 15px;"
                 x={label.textX}
                 y={label.lineEnd[1] + 3}
@@ -268,6 +275,7 @@
                 class:inactive-slice={activeGenre !== null && activeGenre !== slice.data.genre}
                 class:message-action-slice={isMessageThreeAction(slice.data.genre)}
                 class:message-adventure-slice={isMessageThreeAdventure(slice.data.genre)}
+                class:exploration-slice={isExplorationGenre(slice.data.genre)}
                 d={piePath(slice)}
                 fill={color(slice.data.genre)}
                 onmouseenter={() => (hoveredGenre = slice.data.genre)}
@@ -287,6 +295,7 @@
                 class:inactive-pie-label={activeGenre !== null && activeGenre !== slice.data.genre}
                 class:message-action-label={isMessageThreeAction(slice.data.genre)}
                 class:message-adventure-label={isMessageThreeAdventure(slice.data.genre)}
+                class:exploration-label={isExplorationGenre(slice.data.genre)}
                 style="font-size: 15px;"
                 x={label.textX}
                 y={label.lineEnd[1] + 3}
@@ -485,6 +494,17 @@
 
   .message-adventure-label {
     fill: #6b7280 !important;
+    font-weight: 800;
+  }
+
+  .exploration-segment,
+  .exploration-slice {
+    stroke: #16a34a;
+    stroke-width: 3;
+  }
+
+  .exploration-label {
+    fill: #15803d !important;
     font-weight: 800;
   }
 

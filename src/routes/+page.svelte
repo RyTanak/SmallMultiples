@@ -36,11 +36,20 @@
   let quizSubmitted = $state(false);
   let visitedNpcs = $state<boolean[]>([]);
   let interactedNpcs = $state<boolean[]>([]);
+  let explorationVisualization = $state(0);
+  let explorationQuery = $state("");
+  let explorationGame = $state<SteamGame | null>(null);
+  let explorationSearchError = $state("");
+  let explorationSearchNotice = $state("");
 
   const baseNpcPositions = [440, 860, 1280, 1700, 2120, 2540, 2960];
   const baseQuizPosition = 3340;
   const introSpeechBubble =
-    "I just thought about how Undertale and Fallout New Vegas had the same amount of sales, but their budgets were so different. How do indie games compete with so many less resources? I must consult the village elders!";
+    "I just found out that both Undertale and Fallout New Vegas have similar sales estimes, but their budgets were so different (50k vs 8m). How do indie games compete with so many less resources? I must consult the village elders!";
+  const introGameImages = [
+    { src: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/391540/header.jpg?t=1757349115", alt: "Undertale header image" },
+    { src: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/22380/header.jpg", alt: "Fallout: New Vegas header image" }
+  ];
   const npcSpeechBubbles = [
     "Let's get a broad look at the indie/non indie trends!",
     "NPC 2 speech goes here.",
@@ -169,6 +178,60 @@
       scatterExploring = false;
       centerWorldOnPlayer();
     });
+  };
+
+  const normalizeExplorationTitle = (value: string) =>
+    value.toLocaleLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+  const titleEditDistance = (first: string, second: string) => {
+    const previous = Array.from({ length: second.length + 1 }, (_, index) => index);
+    for (let row = 1; row <= first.length; row += 1) {
+      const current = [row];
+      for (let column = 1; column <= second.length; column += 1) {
+        current[column] = Math.min(
+          current[column - 1] + 1,
+          previous[column] + 1,
+          previous[column - 1] + (first[row - 1] === second[column - 1] ? 0 : 1)
+        );
+      }
+      for (let column = 0; column <= second.length; column += 1) previous[column] = current[column];
+    }
+    return previous[second.length];
+  };
+  const closestExplorationGame = (query: string) => {
+    const normalizedQuery = normalizeExplorationTitle(query);
+    if (!normalizedQuery) return null;
+    return games
+      .map((game) => {
+        const normalizedTitle = normalizeExplorationTitle(game.name);
+        const distanceScore = 1 - titleEditDistance(normalizedQuery, normalizedTitle) / Math.max(normalizedQuery.length, normalizedTitle.length, 1);
+        const containsScore = normalizedTitle.includes(normalizedQuery) || normalizedQuery.includes(normalizedTitle) ? 0.25 : 0;
+        return { game, score: Math.min(1, distanceScore + containsScore) };
+      })
+      .sort((first, second) => second.score - first.score || first.game.name.length - second.game.name.length)[0] ?? null;
+  };
+
+  const findExplorationGame = (event: SubmitEvent) => {
+    event.preventDefault();
+    const query = explorationQuery.trim();
+    const normalizedQuery = normalizeExplorationTitle(query);
+    const exactMatch = normalizedQuery
+      ? games.find((game) => normalizeExplorationTitle(game.name) === normalizedQuery)
+      : null;
+    const closestMatch = exactMatch ? null : closestExplorationGame(query);
+    const closestGame = closestMatch?.game ?? null;
+    const closestScore = closestGame && normalizedQuery
+      ? 1 - titleEditDistance(normalizedQuery, normalizeExplorationTitle(closestGame.name)) / Math.max(normalizedQuery.length, normalizeExplorationTitle(closestGame.name).length, 1)
+      : 0;
+    const match = exactMatch ?? (closestGame && closestScore >= 0.45 ? closestGame : null);
+    if (!match) {
+      explorationGame = null;
+      explorationSearchNotice = "";
+      explorationSearchError = query ? "No close title match found. Try a little more of the game title." : "Enter a game title to search.";
+      return;
+    }
+    explorationGame = match;
+    explorationSearchError = "";
+    explorationSearchNotice = exactMatch ? "" : `Showing closest match: ${match.name}`;
   };
 
   const parseList = (value: string | undefined) =>
@@ -494,12 +557,14 @@
   class:screen-blurring={transitionPhase !== "idle"}
   class:screen-blurring-revealing={transitionPhase === "revealing"}
 >
-  <header class="page-header">
-    <p class="keyboard-hint">
-      <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
-      <kbd>Space</kbd> return
-    </p>
-  </header>
+  {#if activeVisualization === null && !explorationComplete && !activeQuiz}
+    <header class="page-header">
+      <p class="keyboard-hint">
+        <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
+        <kbd>Space</kbd> return
+      </p>
+    </header>
+  {/if}
   {#if loading}
     <p role="status">Loading game data...</p>
   {:else if loadError}
@@ -543,19 +608,11 @@
         {/each}
       </div>
     {/if}
-    <div class="visualization-heading">
-        <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
-        <h1>{visualizationTitles[activeVisualization]}</h1>
-        {#if activeVisualization === 1 && scatterExploring}
-          <p>Explore the graphs freely. Use the Exit visualization button below the plots to return.</p>
-        {:else}
-          <p>
-            Message {visualizationMessageIndex + 1} of {activeVisualization === 6
-              ? npc7Dialogues.length
-              : 3}
-          </p>
-        {/if}
-      </div>
+      {#if activeVisualization === 6}
+        <div class="visualization-heading">
+          <h1>{visualizationTitles[activeVisualization]}</h1>
+        </div>
+      {/if}
       {#if activeVisualization === 0}
         <ParallelCoords {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 1}
@@ -645,10 +702,46 @@
       <div class="visualization-heading">
         <p>Quiz complete</p>
         <h1 id="exploration-title">Exploration</h1>
-        <p>Placeholder visualization unlocked.</p>
+        <p>Search for an exact game title, then compare it across all seven visualizations.</p>
         <p>Press <kbd>Space</kbd> to return to the character world.</p>
       </div>
-      <div class="exploration-placeholder">Exploration</div>
+      <form class="exploration-search" onsubmit={findExplorationGame}>
+        <label for="exploration-game">Game title</label>
+        <div class="exploration-search-row">
+          <input id="exploration-game" type="search" bind:value={explorationQuery} autocomplete="off" spellcheck="false" placeholder="Enter an exact game title" />
+          <button type="submit">Find game</button>
+        </div>
+        {#if explorationSearchError}<p class="exploration-error" role="alert">{explorationSearchError}</p>{/if}
+        {#if explorationSearchNotice}<p class="exploration-notice" role="status">{explorationSearchNotice}</p>{/if}
+      </form>
+      <nav class="exploration-tabs" aria-label="Exploration visualizations">
+        {#each visualizationTitles as title, index}
+          <button class:active-exploration-tab={explorationVisualization === index} type="button" onclick={() => (explorationVisualization = index)}>{title}</button>
+        {/each}
+      </nav>
+      {#if explorationGame}
+        <div class="exploration-game-summary">
+          {#if explorationGame.header_image}<img src={explorationGame.header_image} alt={`${explorationGame.name} header image`} />{/if}
+          <div><strong>{explorationGame.name}</strong><span>{explorationGame.developer} · {explorationGame.genres.join(", ") || "Unknown genre"}</span></div>
+        </div>
+        {#if explorationVisualization === 0}
+          <ParallelCoords {games} explorationGame={explorationGame} />
+        {:else if explorationVisualization === 1}
+          <PLPScatter {games} explorationGame={explorationGame} />
+        {:else if explorationVisualization === 2}
+          <PriceTrend {games} explorationGame={explorationGame} />
+        {:else if explorationVisualization === 3}
+          <GPHeatmap {games} explorationGame={explorationGame} />
+        {:else if explorationVisualization === 4}
+          <SplitGenreReviews {games} explorationGame={explorationGame} />
+        {:else if explorationVisualization === 5}
+          <DeveloperSuccess {games} explorationGame={explorationGame} />
+        {:else}
+          <Glyphs {games} explorationGame={explorationGame} />
+        {/if}
+      {:else}
+        <div class="exploration-placeholder">Find a game to begin exploring.</div>
+      {/if}
     </main>
   {:else}
     <main
@@ -670,6 +763,11 @@
           {#if showIntro}
             <div class="npc-prompt player-prompt" aria-live="polite">
               <span>{introSpeechBubble}</span>
+              <div class="intro-game-images" aria-label="Games referenced in the opening message">
+                {#each introGameImages as image}
+                  <img src={image.src} alt={image.alt} />
+                {/each}
+              </div>
               <span>Press <kbd>Space</kbd> to begin.</span>
             </div>
           {/if}
@@ -892,6 +990,23 @@
     max-width: 100%;
   }
 
+  .intro-game-images {
+    display: flex;
+    gap: 0.6rem;
+    justify-content: center;
+    max-width: 100%;
+  }
+
+  .intro-game-images img {
+    display: block;
+    width: min(14rem, 42vw);
+    aspect-ratio: 460 / 215;
+    border: 0.2rem solid #fff;
+    border-radius: 0.35rem;
+    box-shadow: 0 0.35rem 0.8rem #0f172a33;
+    object-fit: cover;
+  }
+
   .npc-prompt::after {
     position: absolute;
     bottom: clamp(-1rem, -2vw, -0.6rem);
@@ -1026,6 +1141,21 @@
     font-weight: 700;
   }
 
+  .exploration-search { margin: 0 auto 1rem; width: min(100%, 48rem); }
+  .exploration-search label { display: block; margin-bottom: 0.35rem; color: #334155; font-weight: 700; }
+  .exploration-search-row { display: flex; gap: 0.5rem; }
+  .exploration-search input { min-width: 0; flex: 1; padding: 0.7rem 0.8rem; border: 1px solid #94a3b8; border-radius: 0.4rem; font: inherit; }
+  .exploration-search button { padding: 0.7rem 1rem; border: 0; border-radius: 0.4rem; background: #7c3aed; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .exploration-error { margin: 0.45rem 0 0; color: #b91c1c; font-size: 0.85rem; }
+  .exploration-notice { margin: 0.45rem 0 0; color: #166534; font-size: 0.85rem; }
+  .exploration-tabs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0 auto 1rem; width: min(100%, 70rem); }
+  .exploration-tabs button { padding: 0.45rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #475569; cursor: pointer; font: inherit; font-size: 0.82rem; }
+  .exploration-tabs button.active-exploration-tab { border-color: #7c3aed; background: #ede9fe; color: #5b21b6; font-weight: 700; }
+  .exploration-game-summary { display: flex; align-items: center; gap: 0.8rem; margin: 0 auto 1rem; padding: 0.6rem 0.8rem; width: min(100%, 70rem); border-left: 3px solid #7c3aed; background: #f5f3ff; }
+  .exploration-game-summary img { width: 7rem; height: 3.25rem; border-radius: 0.25rem; object-fit: cover; }
+  .exploration-game-summary div { display: grid; gap: 0.15rem; }
+  .exploration-game-summary span { color: #6b7280; font-size: 0.82rem; }
+
   .visualization-view {
     position: relative;
     box-sizing: border-box;
@@ -1100,6 +1230,10 @@
 
     .visualization-view {
       padding-inline: 1rem;
+    }
+
+    .intro-game-images img {
+      width: min(11rem, 42vw);
     }
 
     .tutorial-image-stack {
