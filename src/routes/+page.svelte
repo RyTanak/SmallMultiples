@@ -27,6 +27,7 @@
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationMessageIndex = $state(0);
+  let scatterExploring = $state(false);
   let npc7TutorialFilter = $state<"all" | "indie" | "aaa" | "value">("all");
   let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
@@ -95,9 +96,9 @@
       "Parallel coordinates message 3.",
     ],
     [
-      "Price, playtime, and reviews message 1.",
-      "Price, playtime, and reviews message 2.",
-      "Price, playtime, and reviews message 3.",
+      "Indie games cluster at lower prices, yet some attract as many reviews as more expensive non-indie titles. Review counts vary widely in both groups, suggesting that a higher price does not guarantee greater player attention.",
+      "Higher prices do not consistently translate into longer average playtime. Lower-priced games in both groups can match the playtime of expensive titles, while indie games show a wide range of engagement at the lower end of the price scale.",
+      "Both groups contain highly rated games, and titles with more reviews tend to cluster toward higher positive-review percentages. Indie games can combine broad player attention with strong satisfaction, even at lower prices. Review counts measure feedback volume, rather than sales directly.",
     ],
     [
       "Price trends message 1.",
@@ -105,9 +106,9 @@
       "Price trends message 3.",
     ],
     [
-      "Genre and platform heatmap message 1.",
-      "Genre and platform heatmap message 2.",
-      "Genre and platform heatmap message 3.",
+      "Indie games generally show a higher share of positive reviews across these genre and price groups. Games priced from $0.01 to $19.99 often receive strong feedback in both categories. Each percentage is weighted by review count, so highly reviewed games contribute more to the result.",
+      "Games priced below $20 account for much of the estimated ownership across most indie genres, with Sports and Massively Multiplayer showing a different pattern. Affordable titles play a prominent role in the reach of indie games.",
+      "Non-indie ownership is spread more evenly across price ranges, while indie ownership is more concentrated below $20. Ownership estimates use the midpoint of each reported range and include free games, so they should not be read as exact sales or revenue.",
     ],
     [
       "Genre review sentiment message 1.",
@@ -161,6 +162,15 @@
     }, 420);
   };
 
+  const exitVisualization = () => {
+    transitionTo(() => {
+      activeVisualization = null;
+      visualizationMessageIndex = 0;
+      scatterExploring = false;
+      centerWorldOnPlayer();
+    });
+  };
+
   const parseList = (value: string | undefined) =>
     value
       ?.split(",")
@@ -196,7 +206,7 @@
 
   $effect(() => {
     const bubble = visualizationBubble;
-    if (activeVisualization === null || !bubble) {
+    if (activeVisualization === null || !bubble || (activeVisualization === 1 && scatterExploring)) {
       visualizationBubbleHeight = 0;
       return;
     }
@@ -288,12 +298,14 @@
       const key = event.key.toLowerCase();
       if (transitionPhase !== "idle") return;
       if (key === " " || key === "spacebar") {
+        if (event.defaultPrevented || event.repeat) return;
         if (showIntro) {
           event.preventDefault();
           showIntro = false;
           return;
         }
         if (activeVisualization !== null) {
+          if (activeVisualization === 1 && scatterExploring) return;
           event.preventDefault();
           if (activeVisualization === 6) {
             if (visualizationMessageIndex < 8) {
@@ -321,13 +333,13 @@
             }
             return;
           }
-          if (visualizationMessageIndex < 2) visualizationMessageIndex += 1;
-          else
-            transitionTo(() => {
-              activeVisualization = null;
-              visualizationMessageIndex = 0;
-              centerWorldOnPlayer();
-            });
+          if (visualizationMessageIndex < 2) {
+            visualizationMessageIndex += 1;
+          } else if (activeVisualization === 1) {
+            scatterExploring = true;
+          } else {
+            exitVisualization();
+          }
           return;
         }
         if (activeQuiz || explorationComplete) {
@@ -360,6 +372,7 @@
           transitionTo(() => {
             activeVisualization = nearbyNpc;
             visualizationMessageIndex = 0;
+            scatterExploring = false;
             npc7TutorialFilter = "all";
             clearGlyphSelectionToken += 1;
           });
@@ -497,28 +510,32 @@
       aria-label={visualizationTitles[activeVisualization]}
       style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
     >
-      <div
-        class="npc-prompt visualization-speech-bubble"
-        bind:this={visualizationBubble}
-        aria-live="polite"
-      >
-        <span>
-          {activeVisualization === 6
-            ? npc7Dialogues[visualizationMessageIndex]
-            : visualizationSpeechBubbles[activeVisualization][
-                visualizationMessageIndex
-              ]}
-        </span>
-        {#if activeVisualization !== 6 || visualizationMessageIndex === 0}
+      {#if !(activeVisualization === 1 && scatterExploring)}
+        <div
+          class="npc-prompt visualization-speech-bubble"
+          bind:this={visualizationBubble}
+          aria-live="polite"
+        >
           <span>
-            Press <kbd>Space</kbd> to {activeVisualization === 6
-              ? "continue"
-              : visualizationMessageIndex === 2
-                ? "exit the visualization"
-                : "continue"}.
+            {activeVisualization === 6
+              ? npc7Dialogues[visualizationMessageIndex]
+              : visualizationSpeechBubbles[activeVisualization][
+                  visualizationMessageIndex
+                ]}
           </span>
-        {/if}
-      </div>
+          {#if activeVisualization !== 6 || visualizationMessageIndex === 0}
+            <span>
+              Press <kbd>Space</kbd> to {activeVisualization === 6
+                ? "continue"
+                : visualizationMessageIndex === 2
+                  ? activeVisualization === 1
+                    ? "explore the graphs"
+                    : "exit the visualization"
+                  : "continue"}.
+            </span>
+          {/if}
+        </div>
+      {/if}
       {#if activeNpc7TutorialImages}
       <div class="tutorial-image-stack" aria-label="Games referenced by this dialogue">
         {#each activeNpc7TutorialImages as image}
@@ -529,20 +546,30 @@
     <div class="visualization-heading">
         <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
         <h1>{visualizationTitles[activeVisualization]}</h1>
-        <p>
-          Message {visualizationMessageIndex + 1} of {activeVisualization === 6
-            ? npc7Dialogues.length
-            : 3}
-        </p>
+        {#if activeVisualization === 1 && scatterExploring}
+          <p>Explore the graphs freely. Use the Exit visualization button below the plots to return.</p>
+        {:else}
+          <p>
+            Message {visualizationMessageIndex + 1} of {activeVisualization === 6
+              ? npc7Dialogues.length
+              : 3}
+          </p>
+        {/if}
       </div>
       {#if activeVisualization === 0}
         <ParallelCoords {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 1}
-        <PLPScatter {games} />
+        <PLPScatter
+          {games}
+          messageIndex={scatterExploring ? undefined : visualizationMessageIndex}
+          analysisInset={visualizationBubbleHeight + 48}
+          navigationReady={transitionPhase === "idle"}
+          onexit={exitVisualization}
+        />
       {:else if activeVisualization === 2}
         <PriceTrend {games} />
       {:else if activeVisualization === 3}
-        <GPHeatmap {games} />
+        <GPHeatmap {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 4}
         <SplitGenreReviews {games} />
       {:else if activeVisualization === 5}

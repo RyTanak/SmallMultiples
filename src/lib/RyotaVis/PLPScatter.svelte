@@ -1,12 +1,30 @@
 <script lang="ts">
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
+  import { isFeaturedGame as isFeatured } from './featuredGames';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number };
+  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number; analysisInset?: number; navigationReady?: boolean; onexit?: () => void };
   type GameType = 'all' | 'indie' | 'non-indie';
   type SelectedPoint = { game: SteamGame; chart: 'reviews' | 'sentiment' | 'playtime' };
 
-  let { games, width = 1240, height = 420 }: Props = $props();
+  let { games, width = 1240, height = 420, messageIndex, analysisInset = 0, navigationReady = true, onexit }: Props = $props();
+  let reviewsSection = $state<HTMLElement>();
+  let playtimeSection = $state<HTMLElement>();
+  let sentimentSection = $state<HTMLElement>();
+  $effect(() => {
+    if (messageIndex === undefined || !navigationReady) return;
+    const section = [reviewsSection, playtimeSection, sentimentSection][messageIndex];
+    const inset = analysisInset;
+    if (!section) return;
+    // Center the row in the viewport space above the fixed analysis bubble.
+    const frame = requestAnimationFrame(() => {
+      const rect = section.getBoundingClientRect();
+      const availableHeight = Math.max(100, window.innerHeight - inset);
+      const top = Math.max(0, window.scrollY + rect.top + rect.height / 2 - availableHeight / 2);
+      window.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   let minimumReviews = $state(0);
   let minimumPrice = $state(0);
   let maximumPrice = $state(100);
@@ -36,7 +54,7 @@
   const reviewCount = (game: SteamGame) => game.positive_reviews + game.negative_reviews;
   const positiveReviewPercent = (game: SteamGame) => game.positive_reviews / reviewCount(game) * 100;
   const priceLimit = 100;
-  const reviewLimit = 100_000;
+  const reviewLimit = 1_000_000;
   const playtimeLimit = 166.7 * 60;
   const sentimentLimit = 100;
   const sampledPoints = $derived.by(() => {
@@ -50,7 +68,8 @@
       const group = eligibleGames.filter((game) => isIndie(game) === indie);
       return shuffle(group).slice(0, Math.round(group.length * 0.4));
     };
-    return [...sample(true), ...sample(false)].map((game) => ({ game }));
+    const featuredGames = eligibleGames.filter(isFeatured);
+    return Array.from(new Set([...sample(true), ...sample(false), ...featuredGames]), (game) => ({ game }));
   });
   const maxReviews = $derived(d3.max(sampledPoints, ({ game }) => reviewCount(game)) ?? 1);
   type PlotZoom = { x: [number, number]; y: [number, number] };
@@ -88,11 +107,17 @@
         const low = Math.max(limits[0], Math.min(limits[1] - nextSpan, anchor - (anchor - domain[0]) / span * nextSpan));
         return [low, low + nextSpan];
       };
+      const zoomLogDomain = (domain: number[], anchor: number, limits: [number, number]): [number, number] => {
+        const [low, high] = zoomDomain(domain.map(Math.log), Math.log(anchor), [Math.log(limits[0]), Math.log(limits[1])]);
+        return [Math.max(limits[0], Math.exp(low)), Math.min(limits[1], Math.exp(high))];
+      };
       const zoom: PlotZoom = {
         x: chart === 'sentiment'
-          ? zoomDomain(sx.domain().map(Math.log), Math.log(sx.invert(px)), bounds.map(Math.log) as [number, number]).map(Math.exp) as [number, number]
+          ? zoomLogDomain(sx.domain(), sx.invert(px), bounds)
           : zoomDomain(sx.domain(), sx.invert(px), bounds),
-        y: zoomDomain(sy.domain(), sy.invert(py), [0, chart === 'reviews' ? reviewLimit : chart === 'playtime' ? playtimeLimit : sentimentLimit])
+        y: chart === 'reviews'
+          ? zoomLogDomain(sy.domain(), sy.invert(py), [1, reviewLimit])
+          : zoomDomain(sy.domain(), sy.invert(py), [0, chart === 'playtime' ? playtimeLimit : sentimentLimit])
       };
       if (chart === 'reviews') reviewsZoom = zoom;
       else if (chart === 'playtime') playtimeZoom = zoom;
@@ -106,7 +131,7 @@
   const thresholdMax = $derived(Math.max(1, Math.round(d3.quantile(sampledPoints.map(({ game }) => reviewCount(game)), 0.75) ?? 1)));
   const reviewsX = $derived(d3.scaleLinear().domain(reviewsZoom?.x ?? [0, priceLimit]).range([0, plotWidth]));
   const playtimePriceX = $derived(d3.scaleLinear().domain(playtimeZoom?.x ?? [0, priceLimit]).range([0, plotWidth]));
-  const reviewsY = $derived(d3.scaleLinear().domain(reviewsZoom?.y ?? [0, reviewLimit]).range([plotHeight, 0]));
+  const reviewsY = $derived(d3.scaleLog().domain(reviewsZoom?.y ?? [1, reviewLimit]).range([plotHeight, 0]));
   const sentimentBaseX = $derived(d3.scaleLog().domain([1, Math.max(10, maxReviews)]).nice());
   const reviewCountX = $derived(d3.scaleLog().domain(sentimentZoom?.x ?? sentimentBaseX.domain()).range([0, plotWidth]));
   const sentimentY = $derived(d3.scaleLinear().domain(sentimentZoom?.y ?? [0, sentimentLimit]).range([plotHeight, 0]));
@@ -169,6 +194,7 @@
   };
 
   const isSelected = (game: SteamGame) => selectedPoint?.game.app_id === game.app_id;
+  const isHighlighted = (game: SteamGame) => isSelected(game) || isFeatured(game);
   const selectPoint = (game: SteamGame, chart: SelectedPoint['chart']) => {
     selectedPoint = isSelected(game) && selectedPoint?.chart === chart ? null : { game, chart };
   };
@@ -178,8 +204,9 @@
       selectPoint(game, chart);
     } else if (event.key === 'Escape') selectedPoint = null;
   };
-  // Draw the selected game last so nearby points cannot cover it.
-  const orderedPoints = $derived([...rangePoints].sort((a, b) => Number(isSelected(a.game)) - Number(isSelected(b.game))));
+  // Draw featured points over regular points, and the current selection over both.
+  const pointPriority = (game: SteamGame) => isSelected(game) ? 2 : isFeatured(game) ? 1 : 0;
+  const orderedPoints = $derived([...rangePoints].sort((a, b) => pointPriority(a.game) - pointPriority(b.game)));
   // Use exactly the same games for points, hexbins, and linked selection.
   const reviewPoints = $derived(orderedPoints);
   const playtimePoints = $derived(orderedPoints);
@@ -188,9 +215,15 @@
   const sentimentPoints = $derived(orderedPoints);
   const sentimentTooltipX = $derived(selectedPoint
     ? reviewCountX(reviewCount(selectedPoint.game)) + 12 : 0);
-  type ProjectedPoint = { x: number; y: number; yValue: number; indie: boolean };
+  type ProjectedPoint = { x: number; y: number; yValue: number; game: SteamGame };
+  const reviewPositions = $derived(reviewPoints.map(({ game }) => ({
+    x: reviewsX(game.price_no_sales), y: reviewsY(reviewCount(game)), yValue: reviewCount(game), game
+  })));
+  const playtimePositions = $derived(playtimePoints.map(({ game }) => ({
+    x: playtimePriceX(game.price_no_sales), y: playtimeY(game.avg_playtime_forever), yValue: game.avg_playtime_forever, game
+  })));
   const sentimentPositions = $derived(sentimentPoints.map(({ game }) => ({
-    x: reviewCountX(reviewCount(game)), y: sentimentY(positiveReviewPercent(game)), yValue: positiveReviewPercent(game), indie: isIndie(game)
+    x: reviewCountX(reviewCount(game)), y: sentimentY(positiveReviewPercent(game)), yValue: positiveReviewPercent(game), game
   })));
 
   const hexRadius = 10;
@@ -201,10 +234,14 @@
     return `${hexRadius * Math.cos(angle)},${hexRadius * Math.sin(angle)}`;
   }).join(' ');
 
-  type Hexbin = { x: number; y: number; indie: number; nonIndie: number; indieSum: number; nonIndieSum: number };
+  type Hexbin = {
+    x: number; y: number; indie: number; nonIndie: number; indieSum: number; nonIndieSum: number;
+    featuredIndie: string[]; featuredNonIndie: string[];
+  };
+  const featuredNames = (bin: Hexbin, indie: boolean) => indie ? bin.featuredIndie : bin.featuredNonIndie;
   function hexbin(points: ProjectedPoint[]) {
     const bins = new Map<string, Hexbin>();
-    for (const { x, y, yValue, indie } of points) {
+    for (const { x, y, yValue, game } of points) {
       // Round fractional axial coordinates to the nearest hex center.
       const q = x / hexStepX - y / (2 * hexStepY);
       const r = y / hexStepY;
@@ -221,9 +258,13 @@
       const key = `${column},${row}`;
       let bin = bins.get(key);
       if (!bin) {
-        bin = { x: hexStepX * (column + row / 2), y: hexStepY * row, indie: 0, nonIndie: 0, indieSum: 0, nonIndieSum: 0 };
+        bin = {
+          x: hexStepX * (column + row / 2), y: hexStepY * row,
+          indie: 0, nonIndie: 0, indieSum: 0, nonIndieSum: 0, featuredIndie: [], featuredNonIndie: []
+        };
         bins.set(key, bin);
       }
+      const indie = isIndie(game);
       if (indie) {
         bin.indie += 1;
         bin.indieSum += yValue;
@@ -231,15 +272,12 @@
         bin.nonIndie += 1;
         bin.nonIndieSum += yValue;
       }
+      if (isFeatured(game)) featuredNames(bin, indie).push(game.name);
     }
     return [...bins.values()];
   }
-  const reviewHexbins = $derived(hexbinMode ? hexbin(reviewPoints.map(({ game }) => ({
-    x: reviewsX(game.price_no_sales), y: reviewsY(reviewCount(game)), yValue: reviewCount(game), indie: isIndie(game)
-  }))) : []);
-  const playtimeHexbins = $derived(hexbinMode ? hexbin(playtimePoints.map(({ game }) => ({
-    x: playtimePriceX(game.price_no_sales), y: playtimeY(game.avg_playtime_forever), yValue: game.avg_playtime_forever, indie: isIndie(game)
-  }))) : []);
+  const reviewHexbins = $derived(hexbinMode ? hexbin(reviewPositions) : []);
+  const playtimeHexbins = $derived(hexbinMode ? hexbin(playtimePositions) : []);
   const sentimentHexbins = $derived(hexbinMode ? hexbin(sentimentPositions) : []);
   let mergedRows = $state({ reviews: false, playtime: false, sentiment: false });
   type Chart = keyof typeof mergedRows;
@@ -279,14 +317,87 @@
     { indie: true, label: 'Indie', id: 'indie', color: '#ea580c' },
     { indie: false, label: 'Non-indie', id: 'non-indie', color: '#0284c7' }
   ];
+  type GameGroup = (typeof gameGroups)[number];
+  type CalloutAnchor = { x: number; y: number; name: string; color: string };
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  function pointAnchors(points: ProjectedPoint[], group: GameGroup, merged: boolean): CalloutAnchor[] {
+    return points.filter(({ game }) => isFeatured(game) && (merged || isIndie(game) === group.indie))
+      .map(({ x, y, game }) => ({ x, y, name: game.name, color: color(game) }));
+  }
+  function binAnchors(bins: Hexbin[], group: GameGroup, merged: boolean): CalloutAnchor[] {
+    return (merged ? gameGroups : [group]).flatMap((category) => bins.flatMap((bin) => {
+      const split = merged && bin.indie > 0 && bin.nonIndie > 0;
+      const offset = split ? (category.indie ? -hexHalfWidth / 2 : hexHalfWidth / 2) : 0;
+      return featuredNames(bin, category.indie).map((name) => ({
+        x: clamp(bin.x + offset, 0, plotWidth), y: clamp(bin.y, 0, plotHeight), name, color: category.color
+      }));
+    }));
+  }
+  function layoutCallouts(anchors: CalloutAnchor[]) {
+    const labelHeight = 16;
+    const verticalOffsets = Array.from({ length: 9 }, (_, i) => [-24 - i * 20, 9 + i * 20]).flat();
+    const placed: { anchor: CalloutAnchor; x: number; y: number; width: number; lineX: number; lineY: number }[] = [];
+    for (const anchor of [...anchors].sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const width = anchor.name.length * 7.2 + 4;
+      // Try nearby positions first, leaving room for the other labels and dots.
+      const leftEdges = [anchor.x - width / 2, ...[14, 36, 72, 120].flatMap((gap) => [anchor.x + gap, anchor.x - width - gap])];
+      const candidates = verticalOffsets.flatMap((dy) =>
+        leftEdges.map((left) => ({
+          x: clamp(left, 2, plotWidth - width - 2), y: clamp(anchor.y + dy, 2, plotHeight - labelHeight - 2)
+        }))
+      );
+      const score = ({ x, y }: { x: number; y: number }) => {
+        const labelOverlap = placed.filter((other) =>
+          x < other.x + other.width + 3 && x + width + 3 > other.x &&
+          y < other.y + labelHeight + 3 && y + labelHeight + 3 > other.y).length;
+        const dotOverlap = anchors.filter((dot) =>
+          dot.x >= x - 6 && dot.x <= x + width + 6 && dot.y >= y - 6 && dot.y <= y + labelHeight + 6).length;
+        const dx = anchor.x - clamp(anchor.x, x, x + width);
+        const dy = anchor.y - clamp(anchor.y, y, y + labelHeight);
+        return (labelOverlap + dotOverlap) * 1000 + Math.hypot(dx, dy) + (dx === 0 ? 10 : 0);
+      };
+      let best = candidates[0];
+      let bestScore = Infinity;
+      for (const candidate of candidates) {
+        const candidateScore = score(candidate);
+        if (candidateScore < bestScore) {
+          best = candidate;
+          bestScore = candidateScore;
+        }
+      }
+      const { x, y } = best;
+      placed.push({ anchor, x, y, width, lineX: clamp(anchor.x, x, x + width), lineY: clamp(anchor.y, y, y + labelHeight) });
+    }
+    return placed;
+  }
 </script>
 
-{#snippet hexbinPlot(bins: Hexbin[], id: string, group: (typeof gameGroups)[number], chart: Chart, maxCount: number)}
+{#snippet gameCallouts(anchors: CalloutAnchor[], showDots: boolean)}
+  <g class="featured-callouts" aria-hidden="true">
+    {#each layoutCallouts(anchors) as { anchor, x, y, lineX, lineY } (anchor.name)}
+      <line x1={anchor.x} y1={anchor.y} x2={lineX} y2={lineY} stroke={anchor.color} />
+      {#if showDots}<circle class="callout-dot" cx={anchor.x} cy={anchor.y} r="4.5" fill={anchor.color} />{/if}
+      <text x={x + 2} y={y + 12}>{anchor.name}</text>
+    {/each}
+  </g>
+{/snippet}
+
+{#snippet pointCallouts(points: ProjectedPoint[], group: GameGroup, chart: Chart)}
   {@const merged = mergedRows[chart]}
+  {#if !merged || !group.indie}
+    {@render gameCallouts(pointAnchors(points, group, merged), false)}
+  {/if}
+{/snippet}
+
+{#snippet hexbinPlot(bins: Hexbin[], id: string, group: GameGroup, chart: Chart, maxCount: number)}
+  {@const merged = mergedRows[chart]}
+  {@const groupBins = bins.filter((bin) => group.indie ? bin.indie > 0 : bin.nonIndie > 0)}
   <defs><clipPath {id}><rect width={plotWidth} height={plotHeight} /></clipPath></defs>
   <g clip-path={`url(#${id})`}>
-    {#each bins.filter((bin) => group.indie ? bin.indie > 0 : bin.nonIndie > 0) as bin}
+    {#each groupBins as bin}
       {@const count = group.indie ? bin.indie : bin.nonIndie}
+      {@const names = featuredNames(bin, group.indie)}
+      {@const summary = binSummary(chart, bin, group.indie)}
       <polygon
         points={merged && bin.indie && bin.nonIndie ? (group.indie ? leftHexHalf : rightHexHalf) : hexagon}
         transform={`translate(${bin.x} ${bin.y})`}
@@ -295,7 +406,7 @@
         stroke="#fff"
         stroke-width="0.75"
         role="img"
-        aria-label={binSummary(chart, bin, group.indie)}
+        aria-label={names.length ? `${summary}. Featured games: ${names.join(', ')}.` : summary}
         onpointerenter={() => hoveredBin = { chart, indie: group.indie, bin }}
         onpointerleave={() => {
           if (hoveredBin?.bin === bin && hoveredBin.indie === group.indie) hoveredBin = null;
@@ -303,11 +414,16 @@
       />
     {/each}
   </g>
+  {#if !merged || !group.indie}
+    {@render gameCallouts(binAnchors(bins, group, merged), true)}
+  {/if}
   {#if hoveredBin?.chart === chart && bins.includes(hoveredBin.bin) && (merged ? !group.indie : group.indie === hoveredBin.indie)}
     {@const bin = hoveredBin.bin}
     {@const shared = merged && bin.indie > 0 && bin.nonIndie > 0}
+    {@const names = shared ? [...bin.featuredIndie, ...bin.featuredNonIndie] : featuredNames(bin, hoveredBin.indie)}
     {@const width = 260}
-    {@const height = shared ? 60 : 42}
+    {@const summaryHeight = shared ? 60 : 42}
+    {@const height = summaryHeight + (names.length ? 20 + names.length * 16 : 0)}
     {@const x = Math.max(0, Math.min(bin.x + hexRadius + 4, plotWidth - width))}
     {@const y = Math.max(0, Math.min(bin.y - height - 4, plotHeight - height))}
     <g class="tooltip" transform={`translate(${x} ${y})`}>
@@ -315,6 +431,12 @@
       <text x="9" y="17">Share of visible category</text>
       <text x="9" y="34">{binSummary(chart, bin, shared || hoveredBin.indie)}</text>
       {#if shared}<text x="9" y="51">{binSummary(chart, bin, false)}</text>{/if}
+      {#if names.length}
+        <text x="9" y={summaryHeight + 12} font-weight="700">Featured games</text>
+        {#each names as name, index}
+          <text x="9" y={summaryHeight + 28 + index * 16}>{name}</text>
+        {/each}
+      {/if}
     </g>
   {/if}
 {/snippet}
@@ -373,8 +495,7 @@
   </div>
 
   <p class="selection-help">All plots use the same games. A game must meet the limits of every plot and filters; zooming any plot filters the shared set across all plots.</p>
-  <p class="selection-help">{#if hexbinMode}Each hexagon groups nearby games. Darker hexagons contain more games. Each row uses a shared count scale. Hover over a hexagon for counts and averages.{:else}Click a point to compare that game across all plots. Click it again or clear the selection to deselect.{/if}</p>
-  <p class="selection-help">All three plots use the same sample of 40% of eligible indie games and 40% of eligible non-indie games.</p>
+  <p class="selection-help">{#if hexbinMode}Darker hexagons contain more games. Labeled dots mark hexagons with featured games. Hover over a hexagon for percentages and averages.{:else}Featured games are labeled. Click any point to compare that game across all plots.{/if}</p>
   <p class="selection-help">Scroll over either panel to zoom both panels in that row.</p>
   <div class="plot-controls">
     <button onclick={resetPlotZoom}>Reset all plots zoom</button>
@@ -397,7 +518,7 @@
       <p role="status">No games match all plot ranges and filters. Reset zoom or adjust the filters.</p>
     {/if}
     <div class="charts">
-      <section class="chart-row" aria-labelledby={`${chartId}-reviews-heading`}>
+      <section bind:this={reviewsSection} class="chart-row" aria-labelledby={`${chartId}-reviews-heading`}>
         <h3 id={`${chartId}-reviews-heading`}>Price vs. Review Count</h3>
         <div class="chart-pair" class:merged={mergedRows.reviews}>
           {#each gameGroups as group (group.id)}
@@ -423,20 +544,22 @@
                     <circle
                       cx={reviewsX(point.game.price_no_sales)}
                       cy={reviewsY(reviewCount(point.game))}
-                      r={isSelected(point.game) ? 4 : 2.5}
+                      r={isHighlighted(point.game) ? 4 : 2.5}
                       fill={color(point.game)}
-                      opacity={selectedPoint ? isSelected(point.game) ? 1 : 0.12 : 0.75}
-                      stroke={isSelected(point.game) ? '#172033' : 'white'}
-                      stroke-width={isSelected(point.game) ? 1 : 0.3}
+                      opacity={isHighlighted(point.game) ? 1 : selectedPoint ? 0.12 : 0.75}
+                      stroke={isHighlighted(point.game) ? '#172033' : 'white'}
+                      stroke-width={isHighlighted(point.game) ? 1 : 0.3}
                       role="button"
                       tabindex="0"
-                      aria-label={`Select ${point.game.name}, ${priceLabel(point.game)}`}
+                      aria-label={`Select ${isFeatured(point.game) ? 'featured game ' : ''}${point.game.name}, ${priceLabel(point.game)}`}
                       aria-pressed={isSelected(point.game)}
                       onclick={() => selectPoint(point.game, 'reviews')}
                       onkeydown={(event) => pointKeydown(event, point.game, 'reviews')}
                     >
+                      {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
                   {/each}
+                  {@render pointCallouts(reviewPositions, group, 'reviews')}
                 {/if}
                 {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
                   <g class="tooltip" transform={`translate(${plotTooltipX('reviews')} ${tooltipY('reviews')})`}>
@@ -450,7 +573,7 @@
                   <line class="axis" x1="0" x2={plotWidth} y1={plotHeight} y2={plotHeight} />
                   <line class="axis" x1="0" x2="0" y1="0" y2={plotHeight} />
                   <text class="axis-label" x={plotWidth / 2} y={plotHeight + 44} text-anchor="middle">Price (USD)</text>
-                  <text class="axis-label" transform={`translate(${-58} ${plotHeight / 2}) rotate(-90)`} text-anchor="middle">Review count</text>
+                  <text class="axis-label" transform={`translate(${-58} ${plotHeight / 2}) rotate(-90)`} text-anchor="middle">Review count (log scale)</text>
                 </g>
               </g>
             </svg>
@@ -459,7 +582,7 @@
         {@render mergeControls('reviews', reviewBinMax)}
       </section>
 
-      <section class="chart-row" aria-labelledby={`${chartId}-playtime-heading`}>
+      <section bind:this={playtimeSection} class="chart-row" aria-labelledby={`${chartId}-playtime-heading`}>
         <h3 id={`${chartId}-playtime-heading`}>Price vs. Playtime</h3>
         <div class="chart-pair" class:merged={mergedRows.playtime}>
           {#each gameGroups as group (group.id)}
@@ -485,20 +608,22 @@
                     <circle
                       cx={playtimePriceX(point.game.price_no_sales)}
                       cy={playtimeY(point.game.avg_playtime_forever)}
-                      r={isSelected(point.game) ? 4 : 2.5}
+                      r={isHighlighted(point.game) ? 4 : 2.5}
                       fill={color(point.game)}
-                      opacity={selectedPoint ? isSelected(point.game) ? 1 : 0.12 : 0.75}
-                      stroke={isSelected(point.game) ? '#172033' : 'white'}
-                      stroke-width={isSelected(point.game) ? 1 : 0.3}
+                      opacity={isHighlighted(point.game) ? 1 : selectedPoint ? 0.12 : 0.75}
+                      stroke={isHighlighted(point.game) ? '#172033' : 'white'}
+                      stroke-width={isHighlighted(point.game) ? 1 : 0.3}
                       role="button"
                       tabindex="0"
-                      aria-label={`Select ${point.game.name}, ${priceLabel(point.game)}`}
+                      aria-label={`Select ${isFeatured(point.game) ? 'featured game ' : ''}${point.game.name}, ${priceLabel(point.game)}`}
                       aria-pressed={isSelected(point.game)}
                       onclick={() => selectPoint(point.game, 'playtime')}
                       onkeydown={(event) => pointKeydown(event, point.game, 'playtime')}
                     >
+                      {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
                   {/each}
+                  {@render pointCallouts(playtimePositions, group, 'playtime')}
                 {/if}
                 {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
                   <g class="tooltip" transform={`translate(${plotTooltipX('playtime')} ${tooltipY('playtime')})`}>
@@ -521,7 +646,7 @@
         {@render mergeControls('playtime', playtimeBinMax)}
       </section>
 
-      <section class="chart-row" aria-labelledby={`${chartId}-sentiment-heading`}>
+      <section bind:this={sentimentSection} class="chart-row" aria-labelledby={`${chartId}-sentiment-heading`}>
         <h3 id={`${chartId}-sentiment-heading`}>Review Count vs. Positive Reviews</h3>
         <div class="chart-pair" class:merged={mergedRows.sentiment}>
           {#each gameGroups as group (group.id)}
@@ -547,20 +672,22 @@
                     <circle
                       cx={reviewCountX(reviewCount(point.game))}
                       cy={sentimentY(positiveReviewPercent(point.game))}
-                      r={isSelected(point.game) ? 4 : 2.5}
+                      r={isHighlighted(point.game) ? 4 : 2.5}
                       fill={color(point.game)}
-                      opacity={selectedPoint ? isSelected(point.game) ? 1 : 0.12 : 0.75}
-                      stroke={isSelected(point.game) ? '#172033' : 'white'}
-                      stroke-width={isSelected(point.game) ? 1 : 0.3}
+                      opacity={isHighlighted(point.game) ? 1 : selectedPoint ? 0.12 : 0.75}
+                      stroke={isHighlighted(point.game) ? '#172033' : 'white'}
+                      stroke-width={isHighlighted(point.game) ? 1 : 0.3}
                       role="button"
                       tabindex="0"
-                      aria-label={`Select ${point.game.name}, ${priceLabel(point.game)}`}
+                      aria-label={`Select ${isFeatured(point.game) ? 'featured game ' : ''}${point.game.name}, ${priceLabel(point.game)}`}
                       aria-pressed={isSelected(point.game)}
                       onclick={() => selectPoint(point.game, 'sentiment')}
                       onkeydown={(event) => pointKeydown(event, point.game, 'sentiment')}
                     >
+                      {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
                   {/each}
+                  {@render pointCallouts(sentimentPositions, group, 'sentiment')}
                 {/if}
                 {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
                   <g class="tooltip" transform={`translate(${sentimentTooltipX} ${tooltipY('sentiment')})`}>
@@ -611,26 +738,22 @@
       </div>
     </div>
   {/if}
-  <section class="analysis" aria-label="Scatterplot analysis">
-    <h3>Analysis</h3>
-    <p>Plot 1: Indie games are more concentrated at lower price ranges, but both gropus show substantial variation in review counts. We can see that some low priced indie 
-      games achieve review counts comparable to more expensive non-indie tities.<br/>
-      Plot 2: Non-indie games cover wider price range, but higher prices do not always correspond o higher playtime. Low priced games can provide gameplay durations comparable to more expensive titles.
-     At the lower price ranges, indie games seems to have larger playtime variability.  <br/>
-      Plot 3:  Both indie and non-indie games satisfy high positive review percentages. Games with higher review count tend to cluster towards higher positive review. 
-      Indie games can achieve strong popularity and player satisfaction despite leaning towards lower costs.</p>
-  </section>
+  {#if onexit}
+    <div class="exit-controls">
+      <button type="button" onclick={onexit}>Exit visualization</button>
+    </div>
+  {/if}
 </section>
 
 <style>
+  .exit-controls { display: flex; justify-content: center; margin: 32px 0 16px; }
+  .exit-controls button { padding: 10px 20px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
+  .exit-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
   .plot-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
   .plot-controls button { padding: 6px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
   .plot-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
 
   .grid-line, .tick-label { pointer-events: none; }
-  .analysis { width: 100%; margin: 24px 0 0; padding-top: 16px; border-top: 1px solid #e2e8f0; box-sizing: border-box; }
-  .analysis h3 { margin: 0 0 8px; text-align: left; font-size: 1rem; }
-  .analysis p { margin: 0 0 12px; line-height: 1.7; color: #334155; }
   .game-type-filter { display: flex; flex-wrap: wrap; gap: 6px; }
   .game-type-filter button { padding: 6px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; font-size: 0.85rem; cursor: pointer; }
   .game-type-filter button.active { background: #243247; border-color: #243247; color: white; }
@@ -693,6 +816,10 @@
   .tick-label { fill: #64748b; font-size: 10px; }
   .axis-label { fill: #243247; font-size: 11px; }
   .tooltip { pointer-events: none; }
+  .featured-callouts, .featured-callouts circle.callout-dot { pointer-events: none; }
+  .featured-callouts line { stroke-width: 1.5; }
+  .featured-callouts circle { stroke: white; stroke-width: 1; }
+  .featured-callouts text { font: 600 12px system-ui, sans-serif; fill: #172033; paint-order: stroke; stroke: white; stroke-width: 3; stroke-linejoin: round; }
   .tooltip rect { fill: #172033; stroke: white; stroke-width: 1; }
   .tooltip text { fill: white; font-size: 11px; }
   .tooltip text:first-of-type { font-weight: 700; }

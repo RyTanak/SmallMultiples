@@ -1,12 +1,17 @@
 ﻿<script lang="ts">
   import { interpolateBlues, interpolateRdBu } from 'd3';
   import type { SteamGame } from '../../types';
+  import { featuredGameIds, isFeaturedGame } from './featuredGames';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number };
-  let { games, width = 620, height = 420 }: Props = $props();
+  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number };
+  let { games, width = 620, height = 420, messageIndex }: Props = $props();
   let metric = $state<'reviews' | 'sales'>('reviews');
+  $effect(() => {
+    if (messageIndex !== undefined) metric = messageIndex === 0 ? 'reviews' : 'sales';
+  });
   let merged = $state(false);
   let selectedCell = $state<{ rowIndex: number; columnIndex: number } | null>(null);
+  let featuredGameId = $state<number | null>(null);
   let chartScroll = $state<HTMLDivElement>();
   function toggleMerge() {
     merged = !merged;
@@ -28,8 +33,9 @@
       ? (bounds[0] + bounds[1]) / 2 : null;
   };
   const totalReviews = (game: SteamGame) => game.positive_reviews + game.negative_reviews;
+  const positiveReviewShare = (game: SteamGame) => totalReviews(game) > 0 ? game.positive_reviews / totalReviews(game) : null;
   const gameMetricValue = (game: SteamGame): number | null => metric === 'reviews'
-    ? totalReviews(game) > 0 ? game.positive_reviews / totalReviews(game) : null
+    ? positiveReviewShare(game)
     : owners(game);
   const genres = [
     'Action',
@@ -67,6 +73,31 @@
     }) };
     }) };
   }));
+  const featuredGames = $derived.by(() => {
+    const byId = new Map(games.filter(isFeaturedGame).map((game) => [game.app_id, game]));
+    return featuredGameIds.flatMap((appId) => {
+      const game = byId.get(appId);
+      return game ? [game] : [];
+    });
+  });
+  const featuredGame = $derived(featuredGames.find((game) => game.app_id === featuredGameId));
+  const featuredInfo = $derived.by(() => {
+    if (!featuredGame) return null;
+    const panelIndex = isIndie(featuredGame) ? 0 : 1;
+    const priceIndex = priceBucket(featuredGame);
+    const locations = panels[panelIndex].rows
+      .filter((row) => featuredGame.genres.includes(row.genre))
+      .map((row) => ({ genre: row.genre, value: row.cells[priceIndex].value }));
+    return { panelIndex, priceIndex, locations, reviewShare: positiveReviewShare(featuredGame) };
+  });
+  const isFeaturedGenre = (genre: string, panelIndex?: number) =>
+    featuredInfo !== null && (panelIndex === undefined || featuredInfo.panelIndex === panelIndex) &&
+    featuredInfo.locations.some((location) => location.genre === genre);
+  $effect(() => {
+    if (featuredGame && !merged && chartScroll) {
+      chartScroll.scrollLeft = isIndie(featuredGame) ? 0 : chartScroll.scrollWidth - chartScroll.clientWidth;
+    }
+  });
   const colorDomain = $derived.by(() => {
     const values = panels.flatMap((panel) => panel.rows.flatMap((row) =>
       row.cells.flatMap((cell) => cell.value === null ? [] : [cell.value])
@@ -118,6 +149,11 @@
   });
 </script>
 
+{#snippet featuredOutline(x: number, y: number, indie: boolean)}
+  <rect class="featured-outline featured-halo" x={x + 2} y={y + 2} width={cellWidth - 7} height={rowHeight - 7} rx="3" />
+  <rect class="featured-outline" class:non-indie={!indie} x={x + 2} y={y + 2} width={cellWidth - 7} height={rowHeight - 7} rx="3" />
+{/snippet}
+
 <section class="genre-price">
   <header class="chart-header" style={`width: ${chartWidth}px`}>
     <div>
@@ -130,7 +166,24 @@
       <label><input type="radio" name="gp-heatmap-metric" value="reviews" bind:group={metric} />Positive review %</label>
       <label><input type="radio" name="gp-heatmap-metric" value="sales" bind:group={metric} />Ownership share</label>
     </fieldset>
-
+    {#if featuredGames.length}
+      <label class="featured-picker">
+        Featured game
+        <select bind:value={featuredGameId} onchange={() => selectedCell = null}>
+          <option value={null}>Choose a game</option>
+          {#each [true, false] as indie}
+            {@const group = featuredGames.filter((game) => isIndie(game) === indie)}
+            {#if group.length}
+              <optgroup label={indie ? 'Indie' : 'Non-indie'}>
+                {#each group as game (game.app_id)}
+                  <option value={game.app_id}>{game.name}</option>
+                {/each}
+              </optgroup>
+            {/if}
+          {/each}
+        </select>
+      </label>
+    {/if}
   </div>
   <!-- <p class="description">
     {#if metric === 'reviews'}Positive reviews &divide; all reviews in each cell, weighted by review count.
@@ -163,12 +216,17 @@
           <text x={left + (index + 0.5) * cellWidth} y={28} text-anchor="middle" class="column-label">{label}</text>
         {/each}
         {#each panel.rows as row, rowIndex}
-          <text x={left - 10} y={top + rowIndex * rowHeight + rowHeight / 2} dominant-baseline="middle" text-anchor="end" class="row-label">{row.genre}</text>
+          {@const featuredGenre = isFeaturedGenre(row.genre, panelIndex)}
+          <text x={left - 10} y={top + rowIndex * rowHeight + rowHeight / 2} dominant-baseline="middle" text-anchor="end" class="row-label" class:featured-genre={featuredGenre} class:non-indie={panelIndex === 1}>{row.genre}</text>
           {#each row.cells as cell, columnIndex}
+            {@const highlighted = featuredGenre && featuredInfo?.priceIndex === columnIndex}
             <g>
-              <title>{row.genre} · {cell.label}: {cell.value === null ? 'No data' : percent(cell.value)}; {cell.count} games; {metric === 'reviews' ? `${cell.reviews.toLocaleString()} reviews` : `${cell.estimatedOwners.toLocaleString()} estimated owners`}</title>
-              <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" fill={cell.value === null ? '#e5e7eb' : interpolateBlues(colorPosition(cell.value))} role="button" tabindex="0" aria-label={`${row.genre}, ${cell.label}: ${cell.value === null ? 'No data' : percent(cell.value)}`} aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} onclick={() => { if (!merged) selectedCell = { rowIndex, columnIndex }; }} onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && !merged) { event.preventDefault(); selectedCell = { rowIndex, columnIndex }; } }} />
-              <text x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.value !== null && colorPosition(cell.value) > 0.6 ? 'white' : '#172033'}>{cell.value === null ? '—' : percent(cell.value)}</text>
+              <title>{row.genre} · {cell.label}: {cell.value === null ? 'No data' : percent(cell.value)}; {cell.count} games; {metric === 'reviews' ? `${cell.reviews.toLocaleString()} reviews` : `${cell.estimatedOwners.toLocaleString()} estimated owners`}{highlighted ? `; includes ${featuredGame?.name}` : ''}</title>
+              <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" fill={cell.value === null ? '#e5e7eb' : interpolateBlues(colorPosition(cell.value))} role="button" tabindex={merged ? -1 : 0} aria-label={`${row.genre}, ${cell.label}: ${cell.value === null ? 'No data' : percent(cell.value)}${highlighted ? `; includes ${featuredGame?.name}` : ''}`} aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} onclick={() => { if (!merged) selectedCell = { rowIndex, columnIndex }; }} onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && !merged) { event.preventDefault(); selectedCell = { rowIndex, columnIndex }; } }} />
+              <text class="cell-value" x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.value !== null && colorPosition(cell.value) > 0.6 ? 'white' : '#172033'}>{cell.value === null ? '—' : percent(cell.value)}</text>
+              {#if highlighted}
+                {@render featuredOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight, panelIndex === 0)}
+              {/if}
             </g>
           {/each}
         {/each}
@@ -182,19 +240,24 @@
             <text x={left + (index + 0.5) * cellWidth} y={28} text-anchor="middle" class="column-label">{label}</text>
           {/each}
           {#each differences as row, rowIndex}
-            <text x={left - 10} y={top + rowIndex * rowHeight + rowHeight / 2} dominant-baseline="middle" text-anchor="end" class="row-label">{row.genre}</text>
+            {@const featuredGenre = isFeaturedGenre(row.genre)}
+            <text x={left - 10} y={top + rowIndex * rowHeight + rowHeight / 2} dominant-baseline="middle" text-anchor="end" class="row-label" class:featured-genre={featuredGenre} class:non-indie={featuredInfo?.panelIndex === 1}>{row.genre}</text>
             {#each row.cells as cell, columnIndex}
+              {@const highlighted = featuredGenre && featuredInfo?.priceIndex === columnIndex}
               <g>
-                <title>{`${row.genre}, ${cell.label}. Indie: ${cell.indie === null ? 'No data' : percent(cell.indie)}. Non-indie: ${cell.nonIndie === null ? 'No data' : percent(cell.nonIndie)}. Difference: ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}.`}</title>
+                <title>{`${row.genre}, ${cell.label}. Indie: ${cell.indie === null ? 'No data' : percent(cell.indie)}. Non-indie: ${cell.nonIndie === null ? 'No data' : percent(cell.nonIndie)}. Difference: ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}.`}{highlighted ? ` Includes ${featuredGame?.name}.` : ''}</title>
                 <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
                   x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3"
                   fill={cell.delta === null ? '#e5e7eb' : differenceColor(cell.delta)}
                   role="button" tabindex={merged ? 0 : -1}
-                  aria-label={`${row.genre}, ${cell.label}: indie minus non-indie ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}`}
+                  aria-label={`${row.genre}, ${cell.label}: indie minus non-indie ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}${highlighted ? `; includes ${featuredGame?.name}` : ''}`}
                   aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
                   onclick={() => { if (merged) selectedCell = { rowIndex, columnIndex }; }}
                   onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && merged) { event.preventDefault(); selectedCell = { rowIndex, columnIndex }; } }} />
                 <text x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.delta !== null && Math.abs(cell.delta) / differenceLimit > 0.65 ? 'white' : '#172033'}>{cell.delta === null ? '?' : percentagePoints(cell.delta)}</text>
+                {#if highlighted}
+                  {@render featuredOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight, featuredInfo?.panelIndex === 0)}
+                {/if}
               </g>
             {/each}
           {/each}
@@ -205,6 +268,34 @@
       </div>
       </div>
     </div>
+  {/if}
+  {#if featuredGame && featuredInfo}
+    <section class="cell-details featured-details" class:non-indie={featuredInfo.panelIndex === 1} aria-labelledby={`${id}-featured-title`} aria-live="polite">
+      <h3 id={`${id}-featured-title`}>{featuredGame.name}</h3>
+      <dl class="featured-stats">
+        <div><dt>Classification</dt><dd>{featuredInfo.panelIndex === 0 ? 'Indie' : 'Non-indie'}</dd></div>
+        <div><dt>Price category</dt><dd>{priceRanges[featuredInfo.priceIndex]}</dd></div>
+        <div><dt>Heatmap genres</dt><dd>{featuredInfo.locations.map((location) => location.genre).join(', ') || 'None shown'}</dd></div>
+        <div><dt>Positive reviews</dt><dd>{featuredInfo.reviewShare === null ? 'No data' : percent(featuredInfo.reviewShare)}</dd></div>
+        <div><dt>Total reviews</dt><dd>{totalReviews(featuredGame).toLocaleString()}</dd></div>
+        <div><dt>Average playtime</dt><dd>{(featuredGame.avg_playtime_forever / 60).toFixed(1)} hours</dd></div>
+      </dl>
+      {#if featuredInfo.locations.length}
+        <h4>Highlighted heatmap cells</h4>
+        <ul class="featured-locations">
+          {#each featuredInfo.locations as location (location.genre)}
+            <li>
+              <strong>{location.genre}</strong>
+              <span>{priceRanges[featuredInfo.priceIndex]}</span>
+              <span class="location-metric">
+                {metric === 'reviews' ? 'Cell positive reviews' : 'Cell ownership share'}
+                <strong>{location.value === null ? 'No data' : percent(location.value)}</strong>
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
   {/if}
   {#if selectedCellInfo}
     <aside class="cell-details" aria-live="polite">
@@ -229,12 +320,6 @@
       </div>
     </aside>
   {/if}
-  <section class="analysis" aria-label="Heatmap analysis">
-    <h3>Analysis</h3>
-    <p>Across all the genres, indie games shows a higher positive review percentage for all price ranges than non-indie games. For both indie and non-indies, games that are
-      $0.01~19.99 (below $20) have the highest positive reviews in all genres. For sales share, for indie games, games priced under $20 have a much higher share of ownership 
-    in all genres except sports and mmos. In non-indie games, the share is more distributed evenly across all price ranges, showing that indies depend on games between $0.01~$19.99 for their sales.</p>
-  </section>
    <!-- <p class="description">Indie status follows the Indie genre. Games can appear in multiple genre rows. Prices use the undiscounted USD price; $20 belongs to the highest range.</p> -->
 </section>
 
@@ -242,7 +327,9 @@
   .genre-price { min-width: 0; }
   .chart-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }
   h2 { margin: 0 0 1rem; }
-  .control-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }
+  .control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }
+  .featured-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+  .featured-picker select { min-width: 11rem; max-width: 100%; padding: 5px 8px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #172033; font: inherit; }
   .metric-control { display: flex; flex-direction: row; align-items: center; gap: 16px; margin: 0; padding: 0; border: 0; }
   .metric-control label { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
   .metric-control input { appearance: none; width: 20px; height: 20px; margin: 0; border: 1px solid #ddd; border-radius: 50%; background: white; flex-shrink: 0; cursor: pointer; }
@@ -263,13 +350,16 @@
   @media (prefers-reduced-motion: reduce) {
     .heatmap-panel, .merged .difference-panel { transition: none; }
   }
-  .analysis { width: 100%; margin: 24px 0 0; padding-top: 16px; border-top: 1px solid #e2e8f0; box-sizing: border-box; }
-  .analysis h3 { margin: 0 0 8px; text-align: left; }
-  .analysis p { margin: 0 0 12px; line-height: 1.7; color: #334155; }
   h3 { margin: 16px 0 0; text-align: center; font-size: 1rem; }
   svg { display: block; width: 100%; height: auto; font-family: inherit; font-size: 12px; }
   .column-label { font-weight: 600; fill: #243247; }
   .row-label { fill: #243247; }
+  .featured-genre { fill: #9a3412; font-weight: 700; }
+  .featured-genre.non-indie { fill: #075985; }
+  .cell-value, .featured-outline { pointer-events: none; }
+  .featured-outline { fill: none; stroke: #ea580c; stroke-width: 2; }
+  .featured-outline.non-indie { stroke: #0284c7; }
+  .featured-outline.featured-halo { stroke: white; stroke-width: 4; }
   .heatmap-panel rect[role="button"] { cursor: pointer; }
   .heatmap-panel rect[role="button"]:focus-visible { outline: 2px solid #172033; outline-offset: 2px; }
   .heatmap-panel rect[role="button"].selected { stroke: #172033; stroke-width: 2; }
@@ -284,6 +374,15 @@
   .cell-details button { padding: 5px 10px; border: 1px solid #94a3b8; border-radius: 4px; background: white; cursor: pointer; }
   .cell-details-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
   .cell-detail { display: grid; gap: 4px; padding: 10px; background: #f8fafc; color: #243247; font-size: 0.85rem; }
+  .featured-details { --game-accent: #ea580c; --game-tint: #fff7ed; }
+  .featured-details.non-indie { --game-accent: #0284c7; --game-tint: #f0f9ff; }
+  .featured-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px 16px; margin: 12px 0; }
+  .featured-stats dt, .featured-locations span { color: #475569; font-size: 0.8rem; }
+  .featured-stats dd { margin: 3px 0 0; font-size: 0.875rem; font-weight: 600; }
+  .featured-details h4 { margin: 16px 0 8px; }
+  .featured-locations { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; padding: 0; margin: 0; list-style: none; }
+  .featured-locations li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--game-accent); border-radius: 6px; background: var(--game-tint); }
+  .location-metric { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
   @media (max-width: 560px) {
     .chart-header, .control-row { flex-wrap: wrap; }
   }
