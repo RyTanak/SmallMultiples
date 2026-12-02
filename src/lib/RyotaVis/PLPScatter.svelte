@@ -1,41 +1,46 @@
 <script lang="ts">
   import * as d3 from 'd3';
+  import { untrack } from 'svelte';
   import type { SteamGame } from '../../types';
+  import { centerTutorialTarget, type ScatterPlotMode, type ScatterTutorialStep } from './chartTutorials';
   import { isFeaturedGame as isFeatured } from './featuredGames';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number; messageIndex?: number; analysisInset?: number; navigationReady?: boolean; onexit?: () => void; explorationGame?: SteamGame | null };
-  type GameType = 'all' | 'indie' | 'non-indie';
+  type Props = {
+    games: SteamGame[];
+    width?: number;
+    height?: number;
+    tutorialStep?: ScatterTutorialStep;
+    tutorialInset?: number;
+    navigationReady?: boolean;
+    onTutorialAction?: (action: NonNullable<ScatterTutorialStep['action']>) => void;
+    onexit?: () => void;
+    explorationGame?: SteamGame | null;
+  };
   type SelectedPoint = { game: SteamGame; chart: 'reviews' | 'sentiment' | 'playtime' };
 
-  let { games, width = 1240, height = 420, messageIndex, analysisInset = 0, navigationReady = true, onexit, explorationGame = null }: Props = $props();
+  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, onexit, explorationGame = null }: Props = $props();
+  let plotControls = $state<HTMLDivElement>();
   let reviewsSection = $state<HTMLElement>();
   let playtimeSection = $state<HTMLElement>();
   let sentimentSection = $state<HTMLElement>();
+  const tutorialTarget = $derived(tutorialStep && {
+    controls: plotControls,
+    reviews: reviewsSection,
+    playtime: playtimeSection,
+    sentiment: sentimentSection
+  }[tutorialStep.focus]);
   $effect(() => {
-    if (messageIndex === undefined || !navigationReady) return;
-    const section = [reviewsSection, playtimeSection, sentimentSection][messageIndex];
-    const inset = analysisInset;
-    if (!section) return;
-    // Center the row in the viewport space above the fixed analysis bubble.
-    const frame = requestAnimationFrame(() => {
-      const rect = section.getBoundingClientRect();
-      const availableHeight = Math.max(100, window.innerHeight - inset);
-      const top = Math.max(0, window.scrollY + rect.top + rect.height / 2 - availableHeight / 2);
-      window.scrollTo({ top, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-    });
-    return () => cancelAnimationFrame(frame);
+    if (navigationReady && tutorialTarget) return centerTutorialTarget(tutorialTarget, tutorialInset);
   });
   let minimumReviews = $state(0);
   let minimumPrice = $state(0);
   let maximumPrice = $state(100);
   let selectedPoint = $state<SelectedPoint | null>(null);
-  let gameType = $state<GameType>('all');
-  type PlotMode = 'points' | 'hexbin';
-  const plotModes: { value: PlotMode; label: string }[] = [
+  const plotModes: { value: ScatterPlotMode; label: string }[] = [
     { value: 'points', label: 'Points' },
     { value: 'hexbin', label: 'Hexbin' }
   ];
-  let plotMode = $state<PlotMode>('hexbin');
+  let plotMode = $state<ScatterPlotMode>('hexbin');
   const hexbinMode = $derived(plotMode === 'hexbin');
   const chartId = $props.id();
 
@@ -46,11 +51,6 @@
   const plotHeight = $derived(Math.max(1, height - margin.top - margin.bottom));
 
   const isIndie = (game: SteamGame) => game.genres.some((genre) => genre.toLowerCase() === 'indie');
-  const matchesGameType = (game: SteamGame) => gameType === 'all' || isIndie(game) === (gameType === 'indie');
-  function changeGameType(value: GameType) {
-    gameType = value;
-    selectedPoint = null;
-  }
   const reviewCount = (game: SteamGame) => game.positive_reviews + game.negative_reviews;
   const positiveReviewPercent = (game: SteamGame) => game.positive_reviews / reviewCount(game) * 100;
   const priceLimit = 100;
@@ -68,14 +68,22 @@
       const group = eligibleGames.filter((game) => isIndie(game) === indie);
       return shuffle(group).slice(0, Math.round(group.length * 0.4));
     };
-    const featuredGames = eligibleGames.filter(isFeatured);
-    const exploration = explorationGame && eligibleGames.some((game) => game.app_id === explorationGame.app_id)
-      ? [explorationGame]
-      : [];
-    return Array.from(new Set([...sample(true), ...sample(false), ...featuredGames, ...exploration]), (game) => ({ game }));
+    const explorationId = explorationGame?.app_id;
+    const highlightedGames = eligibleGames.filter((game) => isFeatured(game) || game.app_id === explorationId);
+    return Array.from(new Set([...sample(true), ...sample(false), ...highlightedGames]), (game) => ({ game }));
   });
   const maxReviews = $derived(d3.max(sampledPoints, ({ game }) => reviewCount(game)) ?? 1);
-  type PlotZoom = { x: [number, number]; y: [number, number] };
+  type PlotDomain = [number, number];
+  type PlotZoom = { x: PlotDomain; y: PlotDomain };
+  type PlotAxis = {
+    scale: d3.ScaleLinear<number, number> | d3.ScaleLogarithmic<number, number>;
+    limits: PlotDomain;
+    logarithmic?: boolean;
+  };
+  const priceDomain: PlotDomain = [0, priceLimit];
+  const reviewDomain: PlotDomain = [1, reviewLimit];
+  const playtimeDomain: PlotDomain = [0, playtimeLimit];
+  const sentimentDomain: PlotDomain = [0, sentimentLimit];
   let reviewsZoom = $state<PlotZoom | null>(null);
   let playtimeZoom = $state<PlotZoom | null>(null);
   let sentimentZoom = $state<PlotZoom | null>(null);
@@ -85,61 +93,119 @@
     sentimentZoom = null;
     selectedPoint = null;
   }
-  function changePlotMode(mode: PlotMode) {
+  function changePlotMode(mode: ScatterPlotMode) {
     if (mode === plotMode) return;
     reviewsZoom = null;
     playtimeZoom = null;
     plotMode = mode;
     selectedPoint = null;
   }
-  function wheelZoom(node: SVGGElement, chart: SelectedPoint['chart']) {
-    const onWheel = (event: WheelEvent) => {
-      const [px, py] = d3.pointer(event, node);
-      if (px < 0 || px > plotWidth || py < 0 || py > plotHeight || event.deltaY === 0) return;
-      const bounds: [number, number] = chart === 'sentiment' ? sentimentBaseX.domain() as [number, number] : [0, priceLimit];
-      if (bounds[1] <= bounds[0]) return;
-      event.preventDefault();
-      const sx = chart === 'reviews' ? reviewsX : chart === 'playtime' ? playtimePriceX : reviewCountX;
-      const sy = chart === 'reviews' ? reviewsY : chart === 'playtime' ? playtimeY : sentimentY;
-      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plotHeight : 1);
-      const factor = Math.exp(Math.max(-1, Math.min(1, delta * 0.002)));
-      const zoomDomain = (domain: number[], anchor: number, limits: [number, number]): [number, number] => {
-        const fullSpan = limits[1] - limits[0];
-        const span = domain[1] - domain[0];
-        const nextSpan = Math.max(fullSpan / 10000, Math.min(fullSpan, span * factor));
-        const low = Math.max(limits[0], Math.min(limits[1] - nextSpan, anchor - (anchor - domain[0]) / span * nextSpan));
-        return [low, low + nextSpan];
+  $effect(() => {
+    const mode = tutorialStep?.plotMode;
+    if (mode) untrack(() => changePlotMode(mode));
+  });
+  function moveAxis(
+    { scale, limits, logarithmic }: PlotAxis,
+    { position = 0, factor = 1, displacement = 0 }: { position?: number; factor?: number; displacement?: number }
+  ): PlotDomain {
+    // Translate and resize in the same coordinates as the displayed axis.
+    const transform = logarithmic ? Math.log : Number;
+    const untransform = logarithmic ? Math.exp : Number;
+    const [min, max] = limits.map(transform);
+    const [low, high] = scale.domain().map(transform);
+    const [start, end] = scale.range();
+    const fullSpan = max - min;
+    const span = high - low;
+    const nextSpan = Math.max(fullSpan / 10000, Math.min(fullSpan, span * factor));
+    if (nextSpan >= fullSpan) return limits;
+    const nextLow = low + ((position - start) * (span - nextSpan) - displacement * span) / (end - start);
+    const boundedLow = Math.max(min, Math.min(max - nextSpan, nextLow));
+    return [Math.max(limits[0], untransform(boundedLow)), Math.min(limits[1], untransform(boundedLow + nextSpan))];
+  }
+  function plotNavigation(node: SVGGElement, chart: SelectedPoint['chart']) {
+    const axes = (): { x: PlotAxis; y: PlotAxis } => {
+      if (chart === 'reviews') return {
+        x: { scale: reviewsX, limits: priceDomain },
+        y: { scale: reviewsY, limits: reviewDomain, logarithmic: true }
       };
-      const zoomLogDomain = (domain: number[], anchor: number, limits: [number, number]): [number, number] => {
-        const [low, high] = zoomDomain(domain.map(Math.log), Math.log(anchor), [Math.log(limits[0]), Math.log(limits[1])]);
-        return [Math.max(limits[0], Math.exp(low)), Math.min(limits[1], Math.exp(high))];
+      if (chart === 'playtime') return {
+        x: { scale: playtimePriceX, limits: priceDomain },
+        y: { scale: playtimeY, limits: playtimeDomain }
       };
-      const zoom: PlotZoom = {
-        x: chart === 'sentiment'
-          ? zoomLogDomain(sx.domain(), sx.invert(px), bounds)
-          : zoomDomain(sx.domain(), sx.invert(px), bounds),
-        y: chart === 'reviews'
-          ? zoomLogDomain(sy.domain(), sy.invert(py), [1, reviewLimit])
-          : zoomDomain(sy.domain(), sy.invert(py), [0, chart === 'playtime' ? playtimeLimit : sentimentLimit])
+      return {
+        x: { scale: reviewCountX, limits: sentimentBaseX.domain() as PlotDomain, logarithmic: true },
+        y: { scale: sentimentY, limits: sentimentDomain }
       };
+    };
+    const setZoom = (zoom: PlotZoom | null) => {
       if (chart === 'reviews') reviewsZoom = zoom;
       else if (chart === 'playtime') playtimeZoom = zoom;
       else sentimentZoom = zoom;
       selectedPoint = null;
+      hoveredBin = null;
     };
+    const onWheel = (event: WheelEvent) => {
+      const [px, py] = d3.pointer(event, node);
+      if (!withinPlot(px, py) || event.deltaY === 0) return;
+      event.preventDefault();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plotHeight : 1);
+      const factor = Math.exp(Math.max(-1, Math.min(1, delta * 0.002)));
+      const { x, y } = axes();
+      const nextX = moveAxis(x, { position: px, factor });
+      const nextY = moveAxis(y, { position: py, factor });
+      setZoom(nextX === x.limits && nextY === y.limits ? null : { x: nextX, y: nextY });
+    };
+
+    const isZoomed = () => (chart === 'reviews' ? reviewsZoom : chart === 'playtime' ? playtimeZoom : sentimentZoom) !== null;
+    const clickDistance = 4;
+    type PanEvent = d3.D3DragEvent<SVGGElement, unknown, { x: number; y: number }>;
+    const pan = d3.drag<SVGGElement, unknown, { x: number; y: number }>()
+      .container(() => node)
+      .touchable(false)
+      .clickDistance(clickDistance)
+      .filter((event: MouseEvent) => event.button === 0 && !event.ctrlKey && isZoomed() && withinPlot(...d3.pointer(event, node)))
+      .on('start', (start: PanEvent) => {
+        const down = start.sourceEvent as MouseEvent;
+        let previousX = start.x;
+        let previousY = start.y;
+        let dragging = false;
+        start.on('drag', (event: PanEvent) => {
+          if (!node.isConnected || !isZoomed()) return;
+          if (!dragging) {
+            const mouse = event.sourceEvent as MouseEvent;
+            if (Math.hypot(mouse.clientX - down.clientX, mouse.clientY - down.clientY) <= clickDistance) return;
+            dragging = true;
+            node.classList.add('is-panning');
+          }
+          const { x, y } = axes();
+          setZoom({
+            x: moveAxis(x, { displacement: event.x - previousX }),
+            y: moveAxis(y, { displacement: event.y - previousY })
+          });
+          previousX = event.x;
+          previousY = event.y;
+        });
+      })
+      .on('end', () => node.classList.remove('is-panning'));
+    const selection = d3.select<SVGGElement, unknown>(node).call(pan);
     node.addEventListener('wheel', onWheel, { passive: false });
-    return { destroy() { node.removeEventListener('wheel', onWheel); } };
+    return {
+      destroy() {
+        selection.on('.drag', null);
+        node.removeEventListener('wheel', onWheel);
+      }
+    };
   }
   // Keep the threshold range independent of zoom and the active threshold.
   const thresholdMax = $derived(Math.max(1, Math.round(d3.quantile(sampledPoints.map(({ game }) => reviewCount(game)), 0.75) ?? 1)));
-  const reviewsX = $derived(d3.scaleLinear().domain(reviewsZoom?.x ?? [0, priceLimit]).range([0, plotWidth]));
-  const playtimePriceX = $derived(d3.scaleLinear().domain(playtimeZoom?.x ?? [0, priceLimit]).range([0, plotWidth]));
-  const reviewsY = $derived(d3.scaleLog().domain(reviewsZoom?.y ?? [1, reviewLimit]).range([plotHeight, 0]));
+  const reviewsX = $derived(d3.scaleLinear().domain(reviewsZoom?.x ?? priceDomain).range([0, plotWidth]));
+  const playtimePriceX = $derived(d3.scaleLinear().domain(playtimeZoom?.x ?? priceDomain).range([0, plotWidth]));
+  const reviewsY = $derived(d3.scaleLog().domain(reviewsZoom?.y ?? reviewDomain).range([plotHeight, 0]));
   const sentimentBaseX = $derived(d3.scaleLog().domain([1, Math.max(10, maxReviews)]).nice());
   const reviewCountX = $derived(d3.scaleLog().domain(sentimentZoom?.x ?? sentimentBaseX.domain()).range([0, plotWidth]));
-  const sentimentY = $derived(d3.scaleLinear().domain(sentimentZoom?.y ?? [0, sentimentLimit]).range([plotHeight, 0]));
+  const sentimentY = $derived(d3.scaleLinear().domain(sentimentZoom?.y ?? sentimentDomain).range([plotHeight, 0]));
   const reviewCountTicks = $derived(reviewCountX.ticks(5));
-  const playtimeY = $derived(d3.scaleLinear().domain(playtimeZoom?.y ?? [0, playtimeLimit]).range([plotHeight, 0]));
+  const playtimeY = $derived(d3.scaleLinear().domain(playtimeZoom?.y ?? playtimeDomain).range([plotHeight, 0]));
   const reviewPriceTicks = $derived(reviewsX.ticks(5));
   const playtimePriceTicks = $derived(playtimePriceX.ticks(5));
   const reviewTicks = $derived(reviewsY.ticks(5));
@@ -155,9 +221,8 @@
     withinPlot(playtimePriceX(game.price_no_sales), playtimeY(game.avg_playtime_forever)) &&
     withinPlot(reviewCountX(reviewCount(game)), sentimentY(positiveReviewPercent(game)));
   const rangePoints = $derived(sampledPoints.filter(({ game }) =>
-    (game.app_id === explorationGame?.app_id || meetsReviewThreshold(game)) &&
-    (game.app_id === explorationGame?.app_id || (game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice)) &&
-    matchesGameType(game) && visibleInAllPlots(game)));
+    (game.app_id === explorationGame?.app_id || (meetsReviewThreshold(game) && game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice)) &&
+    visibleInAllPlots(game)));
   function setMinimumReviews(value: number) {
     if (!Number.isFinite(value)) return;
     minimumReviews = Math.round(Math.max(0, Math.min(value, thresholdMax)));
@@ -201,9 +266,13 @@
   const isHighlighted = (game: SteamGame) => isSelected(game) || isFeatured(game);
   const selectPoint = (game: SteamGame, chart: SelectedPoint['chart']) => {
     selectedPoint = isSelected(game) && selectedPoint?.chart === chart ? null : { game, chart };
+    if (selectedPoint && chart === 'reviews') onTutorialAction?.('point');
   };
   const pointKeydown = (event: KeyboardEvent, game: SteamGame, chart: SelectedPoint['chart']) => {
-    if (event.key === 'Enter' || event.key === ' ') {
+    if (event.repeat) return;
+    // Let Space advance the tutorial once the point-selection prompt is complete.
+    const activateWithSpace = event.key === ' ' && (!tutorialStep || (tutorialStep.action === 'point' && chart === 'reviews'));
+    if (event.key === 'Enter' || activateWithSpace) {
       event.preventDefault();
       selectPoint(game, chart);
     } else if (event.key === 'Escape') selectedPoint = null;
@@ -488,24 +557,30 @@
     </div>
   </div>
 
-  <div class="game-type-filter" role="group" aria-label="Filter scatterplots by game type">
-    <button class:active={gameType === 'all'} aria-pressed={gameType === 'all'} onclick={() => changeGameType('all')}>All games</button>
-    <button class:active={gameType === 'indie'} aria-pressed={gameType === 'indie'} onclick={() => changeGameType('indie')}>Indie only</button>
-    <button class:active={gameType === 'non-indie'} aria-pressed={gameType === 'non-indie'} onclick={() => changeGameType('non-indie')}>Non-indie only</button>
-  </div>
   <div class="legend" aria-label="Point color legend">
     <span><i class="swatch indie"></i>Indie</span>
     <span><i class="swatch non-indie"></i>Non-indie</span>
     <span class="point-count">{rangePoints.length.toLocaleString()} of {sampledPoints.length.toLocaleString()} games</span>
   </div>
 
-  <p class="selection-help">All plots use the same games. A game must meet the limits of every plot and filters; zooming any plot filters the shared set across all plots.</p>
+  <p class="selection-help">All plots use the same games. Zooming, panning, and filtering any plot change which games are shown across all plots.</p>
   <p class="selection-help">{#if hexbinMode}Darker hexagons contain more games. Labeled dots mark hexagons with featured games. Hover over a hexagon for percentages and averages.{:else}Featured games are labeled. Click any point to compare that game across all plots.{/if}</p>
-  <p class="selection-help">Scroll over either panel to zoom both panels in that row.</p>
-  <div class="plot-controls">
+  <p class="selection-help">Scroll to zoom, then hold the left mouse button and drag to pan. Both panels in the row move together.</p>
+  <div class="plot-controls" bind:this={plotControls}>
     <button onclick={resetPlotZoom}>Reset all plots zoom</button>
     {#each plotModes as mode (mode.value)}
-      <button aria-pressed={plotMode === mode.value} onclick={() => changePlotMode(mode.value)}>{mode.label}</button>
+      {@const prompted = tutorialStep?.action === mode.value}
+      <button
+        class:tutorial-control={prompted}
+        aria-pressed={plotMode === mode.value}
+        onclick={() => {
+          changePlotMode(mode.value);
+          onTutorialAction?.(mode.value);
+        }}
+        onkeydown={(event) => {
+          if (prompted && event.key === ' ') event.stopPropagation();
+        }}
+      >{mode.label}</button>
     {/each}
   </div>
   {#if selectedPoint}
@@ -529,7 +604,7 @@
           {#each gameGroups as group (group.id)}
             {@const panelPoints = reviewPoints.filter(({ game }) => isIndie(game) === group.indie)}
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Price vs. Review Count, ${group.label}`}>
-              <g use:wheelZoom={'reviews'} transform={`translate(${margin.left} ${margin.top})`}>
+              <g use:plotNavigation={'reviews'} class:pan-enabled={reviewsZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <g class="panel-axes">
@@ -600,7 +675,7 @@
           {#each gameGroups as group (group.id)}
             {@const panelPoints = playtimePoints.filter(({ game }) => isIndie(game) === group.indie)}
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Price vs. Playtime, ${group.label}`}>
-              <g use:wheelZoom={'playtime'} transform={`translate(${margin.left} ${margin.top})`}>
+              <g use:plotNavigation={'playtime'} class:pan-enabled={playtimeZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <g class="panel-axes">
@@ -671,7 +746,7 @@
           {#each gameGroups as group (group.id)}
             {@const panelPoints = sentimentPoints.filter(({ game }) => isIndie(game) === group.indie)}
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Review Count vs. Positive Reviews, ${group.label}`}>
-              <g use:wheelZoom={'sentiment'} transform={`translate(${margin.left} ${margin.top})`}>
+              <g use:plotNavigation={'sentiment'} class:pan-enabled={sentimentZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
                 <g class="panel-axes">
@@ -778,12 +853,11 @@
   .plot-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
   .plot-controls button { padding: 6px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
   .plot-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
+  .plot-controls button.tutorial-control { outline: 2px solid #1e3a8a; outline-offset: 3px; }
 
   .grid-line, .tick-label { pointer-events: none; }
-  .game-type-filter { display: flex; flex-wrap: wrap; gap: 6px; }
-  .game-type-filter button { padding: 6px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; font-size: 0.85rem; cursor: pointer; }
-  .game-type-filter button.active { background: #243247; border-color: #243247; color: white; }
-  .game-type-filter button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
+  .pan-enabled .zoom-target, .pan-enabled polygon { cursor: grab; }
+  .pan-enabled:global(.is-panning) :is(.zoom-target, polygon, circle[role="button"]) { cursor: grabbing; }
   circle[role="button"] { cursor: pointer; }
   circle[role="button"]:focus-visible { outline: 2px solid #172033; }
   .selection-help { font-size: 0.8rem; color: #475569; }

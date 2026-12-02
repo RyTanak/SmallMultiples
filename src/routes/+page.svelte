@@ -7,6 +7,7 @@
   import Heatmap from "$lib/RyotaVis/Heatmap.svelte";
   import GPHeatmap from "$lib/RyotaVis/GPHeatmap.svelte";
   import PLPScatter from "$lib/RyotaVis/PLPScatter.svelte";
+  import { heatmapTutorial, scatterTutorial } from "$lib/RyotaVis/chartTutorials";
   import Ridgeline from "$lib/CarlVis/Ridgeline.svelte";
   import ParallelCoords from "$lib/CarlVis/ParallelCoords.svelte";
   import SplitGenreReviews from "$lib/CarlVis/SplitGenreReviews.svelte";
@@ -27,7 +28,10 @@
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationMessageIndex = $state(0);
-  let scatterExploring = $state(false);
+  let chartExploring = $state(false);
+  const chartTutorial = $derived(activeVisualization === 1 ? scatterTutorial : activeVisualization === 3 ? heatmapTutorial : undefined);
+  const chartTutorialStep = $derived(chartTutorial?.[visualizationMessageIndex]);
+  const lastChartTutorialStep = $derived(visualizationMessageIndex === (chartTutorial?.length ?? 0) - 1);
   let npc7TutorialFilter = $state<"all" | "indie" | "aaa" | "value">("all");
   let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
@@ -52,9 +56,9 @@
   ];
   const npcSpeechBubbles = [
     "Let's get a broad look at the indie/non indie trends!",
-    "NPC 2 speech goes here.",
+    "Let's compare the prices, playtime, and reviews of indie and non-indie games.",
     "You've seen a bit about price correlations, now lets look into common prices over time.",
-    "NPC 4 speech goes here.",
+    "Let's see how reviews and ownership vary by genre and price.",
     "Now that you've seen how genres relate to price, let's look at the total genre split between indie/non indie.",
     "How common is success within indie and non indie studios?",
     "You've been looking at the macro view of the gaming industry for quite a while now. Why don't we zoom in to compare individual companies and games and see what patterns emerge.",
@@ -104,21 +108,13 @@
       "One trend shown here is that indie games tend to be priced lower (at or under $30).",
       "Another trend is that the review sentiment is higher for indies (at or above 80%).",
     ],
-    [
-      "Indie games cluster at lower prices, yet some attract as many reviews as more expensive non-indie titles. Review counts vary widely in both groups, suggesting that a higher price does not guarantee greater player attention.",
-      "Higher prices do not consistently translate into longer average playtime. Lower-priced games in both groups can match the playtime of expensive titles, while indie games show a wide range of engagement at the lower end of the price scale.",
-      "Both groups contain highly rated games, and titles with more reviews tend to cluster toward higher positive-review percentages. Indie games can combine broad player attention with strong satisfaction, even at lower prices. Review counts measure feedback volume, rather than sales directly.",
-    ],
+    [],
     [
       "These dots represent common prices per year. The larger dots are the more common price (1st > 2nd > 3rd). The orange dots are indies and the grey are non indies. Same size overlap is purple. Feel free to hover over a year to see what popular games are those prices!",
       "As you can see, non indie games rose a lot in price in the last 10 years, while indies stayed mostly the same.",
       "The amount of total overlap is relatively small, meaning that indies and non indies mostly offered different price niches to each other.",
     ],
-    [
-      "Indie games generally show a higher share of positive reviews across these genre and price groups. Games priced from $0.01 to $19.99 often receive strong feedback in both categories. Each percentage is weighted by review count, so highly reviewed games contribute more to the result.",
-      "Games priced below $20 account for much of the estimated ownership across most indie genres, with Sports and Massively Multiplayer showing a different pattern. Affordable titles play a prominent role in the reach of indie games.",
-      "Non-indie ownership is spread more evenly across price ranges, while indie ownership is more concentrated below $20. Ownership estimates use the midpoint of each reported range and include free games, so they should not be read as exact sales or revenue.",
-    ],
+    [],
     [
       "This visualization shows the total review amounts for each genre and how many are indie for each. You can also see the percentage of games in the indie and non indie categories that are of each genre. Feel free to check out example games for each genre!",
       "The casual, simulation, and early access genres are dominated by indies. Casual and simulation appear to be indie specific niches. Free to play is dominated by non indies. Maybe early access is a good way for indies to get funds and testing.",
@@ -175,9 +171,19 @@
     transitionTo(() => {
       activeVisualization = null;
       visualizationMessageIndex = 0;
-      scatterExploring = false;
+      chartExploring = false;
       centerWorldOnPlayer();
     });
+  };
+
+  const continueChartTutorial = () => {
+    if (!chartTutorial || chartExploring || transitionPhase !== "idle") return;
+    if (!lastChartTutorialStep) visualizationMessageIndex += 1;
+    else chartExploring = true;
+  };
+
+  const handleChartTutorialAction = (action: NonNullable<NonNullable<typeof chartTutorialStep>["action"]>) => {
+    if (chartTutorialStep?.action === action) continueChartTutorial();
   };
 
   const normalizeExplorationTitle = (value: string) =>
@@ -269,7 +275,7 @@
 
   $effect(() => {
     const bubble = visualizationBubble;
-    if (activeVisualization === null || !bubble || (activeVisualization === 1 && scatterExploring)) {
+    if (activeVisualization === null || !bubble || chartExploring) {
       visualizationBubbleHeight = 0;
       return;
     }
@@ -368,7 +374,7 @@
           return;
         }
         if (activeVisualization !== null) {
-          if (activeVisualization === 1 && scatterExploring) return;
+          if (chartExploring) return;
           event.preventDefault();
           if (activeVisualization === 6) {
             if (visualizationMessageIndex < 8) {
@@ -396,10 +402,10 @@
             }
             return;
           }
-          if (visualizationMessageIndex < 2) {
+          if (chartTutorial) {
+            continueChartTutorial();
+          } else if (visualizationMessageIndex < 2) {
             visualizationMessageIndex += 1;
-          } else if (activeVisualization === 1) {
-            scatterExploring = true;
           } else {
             exitVisualization();
           }
@@ -435,7 +441,7 @@
           transitionTo(() => {
             activeVisualization = nearbyNpc;
             visualizationMessageIndex = 0;
-            scatterExploring = false;
+            chartExploring = false;
             npc7TutorialFilter = "all";
             clearGlyphSelectionToken += 1;
           });
@@ -575,28 +581,33 @@
       aria-label={visualizationTitles[activeVisualization]}
       style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
     >
-      {#if !(activeVisualization === 1 && scatterExploring)}
+      {#if !chartExploring}
         <div
           class="npc-prompt visualization-speech-bubble"
           bind:this={visualizationBubble}
           aria-live="polite"
         >
           <span>
-            {activeVisualization === 6
+            {chartTutorialStep?.message ?? (activeVisualization === 6
               ? npc7Dialogues[visualizationMessageIndex]
               : visualizationSpeechBubbles[activeVisualization][
                   visualizationMessageIndex
-                ]}
+                ])}
           </span>
-          {#if activeVisualization !== 6 || visualizationMessageIndex === 0}
+          {#if chartTutorialStep}
+            <span class="tutorial-navigation">
+              <button
+                type="button"
+                onclick={continueChartTutorial}
+                onkeydown={(event) => { if (event.key === " ") event.stopPropagation(); }}
+              >{lastChartTutorialStep
+                  ? activeVisualization === 3 ? "Explore the heatmap" : "Explore the graphs"
+                  : chartTutorialStep.action ? "Skip step" : "Continue"}</button>
+              or press <kbd>Space</kbd>
+            </span>
+          {:else if activeVisualization !== 6 || visualizationMessageIndex === 0}
             <span>
-              Press <kbd>Space</kbd> to {activeVisualization === 6
-                ? "continue"
-                : visualizationMessageIndex === 2
-                  ? activeVisualization === 1
-                    ? "explore the graphs"
-                    : "exit the visualization"
-                  : "continue"}.
+              Press <kbd>Space</kbd> to {visualizationMessageIndex === 2 ? "exit the visualization" : "continue"}.
             </span>
           {/if}
         </div>
@@ -608,7 +619,17 @@
         {/each}
       </div>
     {/if}
-      {#if activeVisualization === 6}
+      {#if chartTutorial}
+        <div class="visualization-heading">
+          <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
+          <h1>{visualizationTitles[activeVisualization]}</h1>
+          {#if chartExploring}
+            <p>Explore the {activeVisualization === 3 ? "heatmap" : "graphs"}. Use the Exit visualization button below to return.</p>
+          {:else}
+            <p>Step {visualizationMessageIndex + 1} of {chartTutorial.length}</p>
+          {/if}
+        </div>
+      {:else if activeVisualization === 6}
         <div class="visualization-heading">
           <h1>{visualizationTitles[activeVisualization]}</h1>
         </div>
@@ -618,15 +639,23 @@
       {:else if activeVisualization === 1}
         <PLPScatter
           {games}
-          messageIndex={scatterExploring ? undefined : visualizationMessageIndex}
-          analysisInset={visualizationBubbleHeight + 48}
+          tutorialStep={chartExploring ? undefined : scatterTutorial[visualizationMessageIndex]}
+          tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
+          onTutorialAction={handleChartTutorialAction}
           onexit={exitVisualization}
         />
       {:else if activeVisualization === 2}
         <PriceTrend {games} showTrendLines={visualizationMessageIndex === 1} />
       {:else if activeVisualization === 3}
-        <GPHeatmap {games} messageIndex={visualizationMessageIndex} />
+        <GPHeatmap
+          {games}
+          tutorialStep={chartExploring ? undefined : heatmapTutorial[visualizationMessageIndex]}
+          tutorialInset={visualizationBubbleHeight + 48}
+          navigationReady={transitionPhase === "idle"}
+          onTutorialAction={handleChartTutorialAction}
+          onexit={exitVisualization}
+        />
       {:else if activeVisualization === 4}
         <SplitGenreReviews {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 5}
@@ -1174,6 +1203,25 @@
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
+  }
+
+  .tutorial-navigation {
+    font-size: 0.875em;
+  }
+
+  .tutorial-navigation button {
+    border: 0;
+    border-radius: 0.2rem;
+    padding: 0.2rem 0.35rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .tutorial-navigation button:focus-visible {
+    outline: 2px solid currentColor;
   }
 
   .tutorial-image-stack {
