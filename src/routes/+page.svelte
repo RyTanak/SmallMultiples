@@ -42,6 +42,7 @@
   let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
   let explorationComplete = $state(false);
+  let quizQuestionIndex = $state(0);
   let quizAnswer = $state("");
   let quizSubmitted = $state(false);
   let visitedNpcs = $state<boolean[]>([]);
@@ -51,6 +52,43 @@
   let explorationGame = $state<SteamGame | null>(null);
   let explorationSearchError = $state("");
   let explorationSearchNotice = $state("");
+
+  const quizQuestions = [
+    {
+      title: "Value Comparison",
+      question: "How does the Value (playtime per dollar) of indie games compare to AAA games?",
+      options: {
+        A: "Indie games provide much higher Value than AAA games",
+        B: "AAA games provide much higher Value than indie games",
+        C: "Indie and AAA games provide a similar amount of Value",
+        D: "There is not enough evidence to point to one or the other",
+      },
+      correctAnswer: "C",
+    },
+    {
+      title: "Indie Game Ownership",
+      question: "In most indie genres shown in the heatmap, which price range accounts for the largest share of estimated owners?",
+      options: {
+        A: "Free games",
+        B: "Paid games under $20",
+        C: "Games priced at $20 or more",
+        D: "All three price ranges have the same share",
+      },
+      correctAnswer: "B",
+    },
+    {
+      title: "Positive Reviews",
+      question: "What can we say about the share of positive reviews for indie and non-indie games?",
+      options: {
+        A: "Both groups include games with high percentages of positive reviews.",
+        B: "High percentages of positive reviews are mostly limited to indie games.",
+        C: "High percentages of positive reviews are mostly limited to non-indie games.",
+        D: "Games within each group receive nearly identical percentages of positive reviews.",
+      },
+      correctAnswer: "A",
+    },
+  ];
+  const quizQuestion = $derived(quizQuestions[quizQuestionIndex]);
 
   const baseNpcPositions = [440, 860, 1280, 1700, 2120, 2540, 2960];
   const baseQuizPosition = 3340;
@@ -461,6 +499,7 @@
         ) {
           event.preventDefault();
           transitionTo(() => {
+            quizQuestionIndex = 0;
             quizAnswer = "";
             quizSubmitted = false;
             activeQuiz = true;
@@ -513,13 +552,21 @@
 
   const submitQuiz = (event: SubmitEvent) => {
     event.preventDefault();
+    if (!quizAnswer || transitionPhase !== "idle") return;
     quizSubmitted = true;
-    if (quizAnswer === "C") {
-      transitionTo(() => {
-        activeQuiz = false;
-        explorationComplete = true;
-      });
+    if (quizAnswer !== quizQuestion.correctAnswer) return;
+
+    if (quizQuestionIndex < quizQuestions.length - 1) {
+      quizQuestionIndex += 1;
+      quizAnswer = "";
+      quizSubmitted = false;
+      return;
     }
+
+    transitionTo(() => {
+      activeQuiz = false;
+      explorationComplete = true;
+    });
   };
 
   onMount(async () => {
@@ -682,46 +729,24 @@
   {:else if activeQuiz}
     <main class="quiz-view" aria-labelledby="quiz-title">
       <div class="quiz-card">
-        <p class="quiz-kicker">Final challenge</p>
-        <h1 id="quiz-title">Value Comparison</h1>
+        <p class="quiz-kicker" aria-live="polite">Final challenge · Question {quizQuestionIndex + 1} of {quizQuestions.length}</p>
+        <h1 id="quiz-title">{quizQuestion.title}</h1>
         <form onsubmit={submitQuiz}>
           <fieldset>
-            <legend>How does the Value (playtime per dollar) of indie games compare to AAA games?</legend>
-            <label>
-              <input
-                type="radio"
-                name="quiz-answer"
-                value="A"
-                bind:group={quizAnswer}
-              /> A. Indie games provide much higher Value than AAA games
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="quiz-answer"
-                value="B"
-                bind:group={quizAnswer}
-              /> B. AAA games provide much higher Value than indie games
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="quiz-answer"
-                value="C"
-                bind:group={quizAnswer}
-              /> C. Indie and AAA games provide a similar amount of Value
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="quiz-answer"
-                value="D"
-                bind:group={quizAnswer}
-              /> D. There is not enough evidence to point to one or the other
-            </label>
+            <legend>{quizQuestion.question}</legend>
+            {#each Object.entries(quizQuestion.options) as [value, label] (value)}
+              <label>
+                <input
+                  type="radio"
+                  name="quiz-answer"
+                  {value}
+                  bind:group={quizAnswer}
+                /> {value}. {label}
+              </label>
+            {/each}
           </fieldset>
           <button type="submit" disabled={!quizAnswer}>Submit answer</button>
-          {#if quizSubmitted && quizAnswer !== "C"}
+          {#if quizSubmitted && quizAnswer !== quizQuestion.correctAnswer}
             <p class="quiz-feedback" role="alert">
               That answer is not correct. Try again.
             </p>
