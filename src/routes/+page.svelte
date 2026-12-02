@@ -435,7 +435,7 @@
   const submitQuiz = (event: SubmitEvent) => {
     event.preventDefault();
     quizSubmitted = true;
-    if (quizAnswer === "A") {
+    if (quizAnswer === "C") {
       transitionTo(() => {
         activeQuiz = false;
         explorationComplete = true;
@@ -588,17 +588,17 @@
     <main class="quiz-view" aria-labelledby="quiz-title">
       <div class="quiz-card">
         <p class="quiz-kicker">Final challenge</p>
-        <h1 id="quiz-title">Placeholder Quiz</h1>
+        <h1 id="quiz-title">Value Comparison</h1>
         <form onsubmit={submitQuiz}>
           <fieldset>
-            <legend>Which answer should you choose?</legend>
+            <legend>How does the Value (playtime per dollar) of indie games compare to AAA games?</legend>
             <label>
               <input
                 type="radio"
                 name="quiz-answer"
                 value="A"
                 bind:group={quizAnswer}
-              /> A. Exploration
+              /> A. Indie games provide much higher Value than AAA games
             </label>
             <label>
               <input
@@ -606,7 +606,7 @@
                 name="quiz-answer"
                 value="B"
                 bind:group={quizAnswer}
-              /> B. Resting
+              /> B. AAA games provide much higher Value than indie games
             </label>
             <label>
               <input
@@ -614,7 +614,7 @@
                 name="quiz-answer"
                 value="C"
                 bind:group={quizAnswer}
-              /> C. Returning
+              /> C. Indie and AAA games provide a similar amount of Value
             </label>
             <label>
               <input
@@ -622,11 +622,11 @@
                 name="quiz-answer"
                 value="D"
                 bind:group={quizAnswer}
-              /> D. None of the above
+              /> D. There is not enough evidence to point to one or the other
             </label>
           </fieldset>
           <button type="submit" disabled={!quizAnswer}>Submit answer</button>
-          {#if quizSubmitted && quizAnswer !== "A"}
+          {#if quizSubmitted && quizAnswer !== "C"}
             <p class="quiz-feedback" role="alert">
               That answer is not correct. Try again.
             </p>
