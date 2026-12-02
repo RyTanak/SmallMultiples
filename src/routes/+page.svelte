@@ -73,6 +73,21 @@
     "Even though indie games are typically much shorter than AAA games, they end up having similar value thanks to the cheaper price point of indies. This fact plays to the indies' advantage, as a shorter, cheaper game has a lower barrier to entry for players, and players can worry less about how much value they are getting.",
     "Of course, there are caveats and outliers to the patterns I have mentioned. Feel free to explore those yourself and press space once you are ready to leave.",
   ];
+  const npc7TutorialImageSets: Record<number, { src: string; alt: string }[]> = {
+    9: [
+      { src: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/319510/header.jpg?t=1666889251", alt: "Five Nights at Freddy's" },
+      { src: "https://image.api.playstation.com/vulcan/ap/rnd/202010/2220/RfRnyMuPPdQraj09cluhX5yZ.png", alt: "Risk of Rain 2" },
+    ],
+    10: [
+      { src: "https://upload.wikimedia.org/wikipedia/en/1/1b/Monster_Hunter_World_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original", alt: "Monster Hunter: World" },
+      { src: "https://upload.wikimedia.org/wikipedia/en/4/47/Tom_Clancy%27s_Rainbow_Six_Siege_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original", alt: "Tom Clancy's Rainbow Six Siege" },
+    ],
+    11: [
+      { src: "https://upload.wikimedia.org/wikipedia/en/d/df/Resident_Evil_4_remake_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original", alt: "Resident Evil 4" },
+      { src: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT4mmEA7pajIxe51kLWFQcBrSSsDRGxB-GJAQ_W7mjiSA&s=10", alt: "Don't Starve" },
+    ],
+  };
+  const activeNpc7TutorialImages = $derived(activeVisualization === 6 ? npc7TutorialImageSets[visualizationMessageIndex] : undefined);
   const visualizationSpeechBubbles = [
     [
       "Parallel coordinates message 1.",
@@ -504,7 +519,14 @@
           </span>
         {/if}
       </div>
-      <div class="visualization-heading">
+      {#if activeNpc7TutorialImages}
+      <div class="tutorial-image-stack" aria-label="Games referenced by this dialogue">
+        {#each activeNpc7TutorialImages as image}
+          <img src={image.src} alt={image.alt} />
+        {/each}
+      </div>
+    {/if}
+    <div class="visualization-heading">
         <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
         <h1>{visualizationTitles[activeVisualization]}</h1>
         <p>
@@ -997,6 +1019,32 @@
     transform: translateX(-50%);
   }
 
+  .tutorial-image-stack {
+    position: fixed;
+    right: clamp(1rem, 4vw, 4rem);
+    bottom: calc(var(--visualization-bubble-space, 2rem) + 1rem);
+    z-index: 9;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: min(9rem, 12vw);
+  }
+
+  .tutorial-image-stack img {
+    display: block;
+    width: 100%;
+    border: 0.2rem solid #fff;
+    border-radius: 0.35rem;
+    box-shadow: 0 0.35rem 0.8rem #0f172a33;
+    object-fit: cover;
+    animation: tutorial-image-fade-in 220ms ease-out;
+  }
+
+  @keyframes tutorial-image-fade-in {
+    from { opacity: 0; transform: translateY(0.35rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
   .visualization-heading {
     margin-bottom: 1rem;
   }
@@ -1025,6 +1073,11 @@
 
     .visualization-view {
       padding-inline: 1rem;
+    }
+
+    .tutorial-image-stack {
+      right: 1rem;
+      width: min(6.5rem, 19vw);
     }
   }
 </style>
