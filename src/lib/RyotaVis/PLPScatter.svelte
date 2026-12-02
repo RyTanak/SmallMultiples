@@ -59,22 +59,34 @@
   const reviewLimit = 1_000_000;
   const playtimeLimit = 166.7 * 60;
   const sentimentLimit = 100;
+  function hasPlotValues(game: SteamGame) {
+    const { price_no_sales: price, avg_playtime_forever: playtime } = game;
+    const reviews = reviewCount(game);
+    const positive = positiveReviewPercent(game);
+    return Number.isFinite(price) && price >= 0 &&
+      Number.isFinite(playtime) && playtime >= 0 &&
+      Number.isFinite(reviews) && reviews >= 1 &&
+      Number.isFinite(positive) && positive >= 0 && positive <= sentimentLimit;
+  }
   const sampledPoints = $derived.by(() => {
     const eligibleGames = games.filter((game) =>
-      Number.isFinite(game.price_no_sales) && game.price_no_sales >= 0 && game.price_no_sales <= priceLimit &&
-      Number.isFinite(reviewCount(game)) && reviewCount(game) >= 1 && reviewCount(game) <= reviewLimit &&
-      Number.isFinite(game.avg_playtime_forever) && game.avg_playtime_forever > 0 && game.avg_playtime_forever <= playtimeLimit &&
-      Number.isFinite(positiveReviewPercent(game)) && positiveReviewPercent(game) >= 0 && positiveReviewPercent(game) <= sentimentLimit);
+      hasPlotValues(game) && game.price_no_sales <= priceLimit && reviewCount(game) <= reviewLimit &&
+      game.avg_playtime_forever > 0 && game.avg_playtime_forever <= playtimeLimit);
     const shuffle = d3.shuffler(d3.randomLcg(0.314159));
     const sample = (indie: boolean) => {
       const group = eligibleGames.filter((game) => isIndie(game) === indie);
       return shuffle(group).slice(0, Math.round(group.length * 0.4));
     };
-    const explorationId = explorationGame?.app_id;
-    const highlightedGames = eligibleGames.filter((game) => isFeatured(game) || game.app_id === explorationId);
-    return Array.from(new Set([...sample(true), ...sample(false), ...highlightedGames]), (game) => ({ game }));
+    const featuredGames = eligibleGames.filter(isFeatured);
+    return Array.from(new Set([...sample(true), ...sample(false), ...featuredGames]), (game) => ({ game }));
   });
-  const maxReviews = $derived(d3.max(sampledPoints, ({ game }) => reviewCount(game)) ?? 1);
+  const exploredGame = $derived(explorationGame && hasPlotValues(explorationGame) ? explorationGame : null);
+  const plotPoints = $derived.by(() => {
+    const game = exploredGame;
+    if (!game || sampledPoints.some((point) => point.game.app_id === game.app_id)) return sampledPoints;
+    return [...sampledPoints, { game }];
+  });
+  const maxReviews = $derived(d3.max(plotPoints, ({ game }) => reviewCount(game)) ?? 1);
   type PlotDomain = [number, number];
   type PlotZoom = { x: PlotDomain; y: PlotDomain };
   type PlotAxis = {
@@ -82,9 +94,9 @@
     limits: PlotDomain;
     logarithmic?: boolean;
   };
-  const priceDomain: PlotDomain = [0, priceLimit];
-  const reviewDomain: PlotDomain = [1, reviewLimit];
-  const playtimeDomain: PlotDomain = [0, playtimeLimit];
+  const priceDomain = $derived<PlotDomain>([0, Math.max(priceLimit, exploredGame?.price_no_sales ?? 0)]);
+  const reviewDomain = $derived<PlotDomain>([1, Math.max(reviewLimit, exploredGame ? reviewCount(exploredGame) : 0)]);
+  const playtimeDomain = $derived<PlotDomain>([0, Math.max(playtimeLimit, exploredGame?.avg_playtime_forever ?? 0)]);
   const sentimentDomain: PlotDomain = [0, sentimentLimit];
   let reviewsZoom = $state<PlotZoom | null>(null);
   let playtimeZoom = $state<PlotZoom | null>(null);
@@ -95,6 +107,9 @@
     sentimentZoom = null;
     selectedPoint = null;
   }
+  $effect(() => {
+    if (explorationGame) resetPlotZoom();
+  });
   function changePlotMode(mode: ScatterPlotMode) {
     if (mode === plotMode) return;
     reviewsZoom = null;
@@ -204,7 +219,7 @@
       }
     };
   }
-  // Keep the threshold range independent of zoom and the active threshold.
+  // Keep the threshold range tied to the comparison sample.
   const thresholdMax = $derived(Math.max(1, Math.round(d3.quantile(sampledPoints.map(({ game }) => reviewCount(game)), 0.75) ?? 1)));
   const reviewsX = $derived(d3.scaleLinear().domain(reviewsZoom?.x ?? priceDomain).range([0, plotWidth]));
   const playtimePriceX = $derived(d3.scaleLinear().domain(playtimeZoom?.x ?? priceDomain).range([0, plotWidth]));
@@ -228,7 +243,7 @@
     withinPlot(reviewsX(game.price_no_sales), reviewsY(reviewCount(game))) &&
     withinPlot(playtimePriceX(game.price_no_sales), playtimeY(game.avg_playtime_forever)) &&
     withinPlot(reviewCountX(reviewCount(game)), sentimentY(positiveReviewPercent(game)));
-  const rangePoints = $derived(sampledPoints.filter(({ game }) =>
+  const rangePoints = $derived(plotPoints.filter(({ game }) =>
     (game.app_id === explorationGame?.app_id || (meetsReviewThreshold(game) && game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice)) &&
     visibleInAllPlots(game)));
   function setMinimumReviews(value: number) {
@@ -568,12 +583,15 @@
   <div class="legend" aria-label="Point color legend">
     <span><i class="swatch indie"></i>Indie</span>
     <span><i class="swatch non-indie"></i>Non-indie</span>
-    <span class="point-count">{rangePoints.length.toLocaleString()} of {sampledPoints.length.toLocaleString()} games</span>
+    <span class="point-count">{rangePoints.length.toLocaleString()} of {plotPoints.length.toLocaleString()} games</span>
   </div>
 
   <p class="selection-help">All plots use the same games. Zooming, panning, and filtering any plot change which games are shown across all plots.</p>
   <p class="selection-help">{#if hexbinMode}Darker hexagons contain more games. Labeled dots mark hexagons with featured games. Hover over a hexagon for percentages and averages.{:else}Featured games are labeled. Click any point to compare that game across all plots.{/if}</p>
   <p class="selection-help">Scroll to zoom, then hold the left mouse button and drag to pan. Both panels in the row move together.</p>
+  {#if explorationGame && !exploredGame}
+    <p role="status">The scatterplots need valid price and playtime values and at least one review to plot {explorationGame.name}.</p>
+  {/if}
   <div class="plot-controls" bind:this={plotControls}>
     <button onclick={resetPlotZoom}>Reset all plots zoom</button>
     {#each plotModes as mode (mode.value)}
@@ -599,7 +617,7 @@
     </div>
   {/if}
 
-  {#if sampledPoints.length === 0}
+  {#if plotPoints.length === 0}
     <p>No games meet the data requirements and limits of all three plots.</p>
   {:else}
     {#if rangePoints.length === 0}

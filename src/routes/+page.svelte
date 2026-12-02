@@ -644,9 +644,6 @@
           bind:this={visualizationBubble}
           aria-live="polite"
         >
-          {#if chartSteps}
-            <span class="chart-guide-progress">{chartPhase === "tutorial" ? "Tutorial" : "Analysis"} · {visualizationMessageIndex + 1} of {chartSteps.length}</span>
-          {/if}
           <span>
             {chartStep?.message ?? (activeVisualization === 6
               ? npc7Dialogues[visualizationMessageIndex]
@@ -1237,11 +1234,6 @@
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
-  }
-
-  .chart-guide-progress {
-    color: #475569;
-    font-size: 0.75em;
   }
 
   .tutorial-navigation {
