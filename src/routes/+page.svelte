@@ -35,7 +35,7 @@
   const lastChartStep = $derived(chartSteps !== undefined && visualizationMessageIndex === chartSteps.length - 1);
   const chartAdvanceLabel = $derived.by(() => {
     if (!lastChartStep) return chartStep?.action ? "Skip step" : "Continue";
-    if (chartPhase === "tutorial") return "Start analysis";
+    if (chartPhase === "tutorial") return "Continue";
     return activeVisualization === 3 ? "Explore the heatmap" : "Explore the graphs";
   });
   let npc7TutorialFilter = $state<"all" | "indie" | "aaa" | "value">("all");
@@ -644,6 +644,7 @@
           bind:this={visualizationBubble}
           aria-live="polite"
         >
+          {#if chartPhase === "analysis" && (activeVisualization === 1 || activeVisualization === 3)}<span class="speech-phase-label">Analysis</span>{/if}
           <span>
             {chartStep?.message ?? (activeVisualization === 6
               ? npc7Dialogues[visualizationMessageIndex]
@@ -726,7 +727,7 @@
   {:else if activeQuiz}
     <main class="quiz-view" aria-labelledby="quiz-title">
       <div class="quiz-card">
-        <p class="quiz-kicker" aria-live="polite">Final challenge · Question {quizQuestionIndex + 1} of {quizQuestions.length}</p>
+        <p class="quiz-kicker" aria-live="polite">Final challenge Â· Question {quizQuestionIndex + 1} of {quizQuestions.length}</p>
         <h1 id="quiz-title">{quizQuestion.title}</h1>
         <form onsubmit={submitQuiz}>
           <fieldset>
@@ -782,7 +783,7 @@
       {#if explorationGame}
         <div class="exploration-game-summary">
           {#if explorationGame.header_image}<img src={explorationGame.header_image} alt={`${explorationGame.name} header image`} />{/if}
-          <div><strong>{explorationGame.name}</strong><span>{explorationGame.developer} · {explorationGame.genres.join(", ") || "Unknown genre"}</span></div>
+          <div><strong>{explorationGame.name}</strong><span>{explorationGame.developer} Â· {explorationGame.genres.join(", ") || "Unknown genre"}</span></div>
         </div>
         {#if explorationVisualization === 0}
           <ParallelCoords {games} explorationGame={explorationGame} />
@@ -1238,6 +1239,16 @@
 
   .tutorial-navigation {
     font-size: 0.875em;
+  }
+
+  .speech-phase-label {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: #64748b;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
   .tutorial-navigation button {

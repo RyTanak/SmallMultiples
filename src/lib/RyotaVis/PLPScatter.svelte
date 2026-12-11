@@ -323,6 +323,8 @@
     x: reviewCountX(reviewCount(game)), y: sentimentY(positiveReviewPercent(game)), yValue: positiveReviewPercent(game), game
   })));
 
+  const animationBatches = <T,>(items: T[], size = 60) => Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+
   const hexRadius = 10;
   const hexStepX = Math.sqrt(3) * hexRadius;
   const hexStepY = 1.5 * hexRadius;
@@ -491,7 +493,9 @@
   {@const groupBins = bins.filter((bin) => group.indie ? bin.indie > 0 : bin.nonIndie > 0)}
   <defs><clipPath {id}><rect width={plotWidth} height={plotHeight} /></clipPath></defs>
   <g clip-path={`url(#${id})`}>
-    {#each groupBins as bin}
+    {#each animationBatches(groupBins, 24) as binBatch, batchIndex}
+      <g class="falling-batch hexbin-falling-batch" style={`--fall-delay: ${batchIndex * 120}ms`}>
+      {#each binBatch as bin}
       {@const count = group.indie ? bin.indie : bin.nonIndie}
       {@const names = featuredNames(bin, group.indie)}
       {@const summary = binSummary(chart, bin, group.indie)}
@@ -509,6 +513,8 @@
           if (hoveredBin?.bin === bin && hoveredBin.indie === group.indie) hoveredBin = null;
         }}
       />
+    {/each}
+      </g>
     {/each}
   </g>
   {#if !merged || !group.indie}
@@ -649,7 +655,9 @@
                     <circle class="exploration-ring" cx={reviewsX(explorationGame.price_no_sales)} cy={reviewsY(reviewCount(explorationGame))} r="10" aria-hidden="true" />
                   {/if}
                 {:else}
-                  {#each panelPoints as point}
+                  {#each animationBatches(panelPoints) as pointBatch, batchIndex}
+                    <g class="falling-batch" style={`--fall-delay: ${batchIndex * 45}ms`}>
+                      {#each pointBatch as point}
                     <circle
                       class:exploration-point={isExploration(point.game)}
                       cx={reviewsX(point.game.price_no_sales)}
@@ -668,6 +676,8 @@
                     >
                       {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
+                      {/each}
+                    </g>
                   {/each}
                   {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
                     <circle class="exploration-ring" cx={reviewsX(explorationGame.price_no_sales)} cy={reviewsY(reviewCount(explorationGame))} r="10" aria-hidden="true" />
@@ -720,7 +730,9 @@
                     <circle class="exploration-ring" cx={playtimePriceX(explorationGame.price_no_sales)} cy={playtimeY(explorationGame.avg_playtime_forever)} r="10" aria-hidden="true" />
                   {/if}
                 {:else}
-                  {#each panelPoints as point}
+                  {#each animationBatches(panelPoints) as pointBatch, batchIndex}
+                    <g class="falling-batch" style={`--fall-delay: ${batchIndex * 45}ms`}>
+                      {#each pointBatch as point}
                     <circle
                       class:exploration-point={isExploration(point.game)}
                       cx={playtimePriceX(point.game.price_no_sales)}
@@ -739,6 +751,8 @@
                     >
                       {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
+                      {/each}
+                    </g>
                   {/each}
                   {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
                     <circle class="exploration-ring" cx={playtimePriceX(explorationGame.price_no_sales)} cy={playtimeY(explorationGame.avg_playtime_forever)} r="10" aria-hidden="true" />
@@ -791,7 +805,9 @@
                     <circle class="exploration-ring" cx={reviewCountX(reviewCount(explorationGame))} cy={sentimentY(positiveReviewPercent(explorationGame))} r="10" aria-hidden="true" />
                   {/if}
                 {:else}
-                  {#each panelPoints as point}
+                  {#each animationBatches(panelPoints) as pointBatch, batchIndex}
+                    <g class="falling-batch" style={`--fall-delay: ${batchIndex * 45}ms`}>
+                      {#each pointBatch as point}
                     <circle
                       class:exploration-point={isExploration(point.game)}
                       cx={reviewCountX(reviewCount(point.game))}
@@ -810,6 +826,8 @@
                     >
                       {#if isFeatured(point.game)}<title>{point.game.name}</title>{/if}
                     </circle>
+                      {/each}
+                    </g>
                   {/each}
                   {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
                     <circle class="exploration-ring" cx={reviewCountX(reviewCount(explorationGame))} cy={sentimentY(positiveReviewPercent(explorationGame))} r="10" aria-hidden="true" />
@@ -882,6 +900,21 @@
   .plot-controls button.tutorial-control { outline: 2px solid #1e3a8a; outline-offset: 3px; }
 
   .grid-line, .tick-label { pointer-events: none; }
+  .hexbin-falling-batch { animation-duration: 720ms; }
+  .falling-batch {
+    animation: scatter-batch-fall 420ms cubic-bezier(0.22, 0.8, 0.35, 1) both;
+    animation-delay: var(--fall-delay, 0ms);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  @keyframes scatter-batch-fall {
+    from { opacity: 0; transform: translateY(-52px) scale(0.72); }
+    65% { opacity: 1; transform: translateY(6px) scale(1.03); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+  .falling-batch { animation: none; }
+  }
   .pan-enabled .zoom-target, .pan-enabled polygon { cursor: grab; }
   .pan-enabled:global(.is-panning) :is(.zoom-target, polygon, circle[role="button"]) { cursor: grabbing; }
   circle[role="button"] { cursor: pointer; }
