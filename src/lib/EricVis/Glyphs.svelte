@@ -26,7 +26,7 @@
     onSelectionChange = () => {},
   }: Props = $props();
   const AAA_COMPANIES = ['CAPCOM', 'FromSoftware', 'Ubisoft Montreal', 'DICE', 'Bethesda Game Studios', 'Larian Studios', 'Valve'];
-  const INDIE_COMPANIES = ['Facepunch Studios', 'Klei Entertainment', 'Unknown Worlds Entertainment', 'Maddy Makes Games / Extremely OK Games', 'Hopoo Games', 'Supergiant Games', 'Scott Cawthon'];
+  const INDIE_COMPANIES = ['Facepunch Studios', 'Klei Entertainment', 'Unknown Worlds Entertainment', 'Extremely OK Games', 'Hopoo Games', 'Supergiant Games', 'Scott Cawthon'];
   const GROUPS: { name: Group; companies: string[] }[] = [{ name: 'AAA', companies: AAA_COMPANIES }, { name: 'Indie', companies: INDIE_COMPANIES }];
   const ALL_COMPANIES = GROUPS.flatMap((group) => group.companies);
   const COMPANY_GROUP = new Map<string, Group>([
@@ -55,7 +55,7 @@
     if (normalized.startsWith('ubisoft montreal')) return 'Ubisoft Montreal';
     if (normalized.startsWith('square enix')) return 'Square Enix';
     if (normalized.includes('fromsoftware')) return 'FromSoftware';
-    if (normalized.startsWith('maddy makes games')) return 'Maddy Makes Games / Extremely OK Games';
+    if (normalized.startsWith('maddy makes games') || normalized.startsWith('extremely ok games')) return 'Extremely OK Games';
     return ALL_COMPANIES.find((company) => company.toLowerCase() === normalized) ?? null;
   };
   const companyForGame = (game: SteamGame) => normalizedCompany(game.developer) ?? (game.developer.trim() || 'Unknown developer');
@@ -387,4 +387,19 @@
   .exploration-glyph-panel{min-width:0;padding:1rem;border:1px solid #e2e8f0;background:#fff;text-align:center}.exploration-glyph-panel h3{margin:0;color:#0f172a;font-size:1rem}.exploration-glyph-panel svg{display:block;width:min(100%,18rem);height:auto;margin:1rem auto}.exploration-glyph-panel p{margin:0;color:#64748b;font-size:.8rem}
   .exploration-glyph-border{fill:#166534}.exploration-glyph-pixel{fill:#22c55e;fill-opacity:1}.exploration-glyph-vertex{stroke:#166534;stroke-width:2}
   .selection-status{margin-top:.6rem}.exploration-panel{display:none;margin-top:.85rem;padding:.75rem;border:1px solid #e2e8f0;background:#f8fafc}.exploration-panel h3{margin:0;color:#0f172a}.exploration-panel p{margin:.2rem 0 .55rem;color:#64748b;font-size:.82rem}.search-label{display:block;margin-bottom:.25rem;color:#334155;font-size:.78rem;font-weight:600}.game-search{box-sizing:border-box;width:100%;padding:.5rem .6rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;font:inherit}.game-search:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.search-results{display:grid;gap:.35rem;margin-top:.5rem}.search-result{display:flex;justify-content:space-between;gap:1rem;width:100%;padding:.45rem .55rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;text-align:left;cursor:pointer}.search-result:hover,.search-result:focus-visible{border-color:#475569;background:#f1f5f9}.search-result small{color:#64748b}.search-empty{margin:0!important}.details{margin-top:.75rem;padding:.65rem .8rem;border-left:3px solid #94a3b8;background:#f8fafc;min-height:4rem}.details h3{margin:0;color:#0f172a}.details p{margin:.2rem 0 .55rem}.details-heading-row{display:flex;justify-content:space-between;gap:1rem;align-items:start}.clear-button{flex:none;padding:.35rem .55rem;border:1px solid #94a3b8;background:#fff;color:#334155;cursor:pointer}.clear-button:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.game-detail{display:grid;gap:.12rem;padding:.5rem;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:.78rem}.game-detail h4{margin:0 0 .15rem;color:#0f172a;font-size:.88rem}.detail-meta{color:#64748b}.detail-glyph{width:210px;height:210px;margin:0 auto .25rem}.empty-state{padding:1rem;background:#f8fafc;color:#64748b}@media(max-width:760px){.visual-row{grid-template-columns:1fr}.reference-panel{max-width:22rem}.comparison-grid{grid-template-columns:1fr}.details-heading-row{flex-direction:column}}
+  .chart-panel {
+    position: relative;
+    z-index: 1;
+  }
+
+  .axis-label,
+  .company-label {
+    font-size: 15px;
+  }
+
+  .details {
+    position: relative;
+    z-index: 3;
+    background: #f8fafc;
+  }
 </style>

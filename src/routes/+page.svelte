@@ -863,7 +863,10 @@
         >
           <img class="dino-sprite" src={trexSprite} alt="Green T-rex player character" />
           {#if showIntro}
-            <div class="npc-prompt player-prompt" aria-live="polite">
+            <div
+              class="npc-prompt player-prompt"
+              aria-live="polite"
+            >
               <span>{introSpeechBubble}</span>
               <div class="intro-game-images" aria-label="Games referenced in the opening message">
                 {#each introGameImages as image}
@@ -920,10 +923,67 @@
 </div>
 
 <style>
+  @font-face {
+    font-family: "8bit Operator";
+    src: url("/dino_pngs/textboxes/8-bit-operator/8bitOperatorPlus-Regular.ttf") format("truetype");
+    font-display: swap;
+    font-weight: 400;
+  }
+
+  @font-face {
+    font-family: "8bit Operator";
+    src: url("/dino_pngs/textboxes/8-bit-operator/8bitOperatorPlus-Bold.ttf") format("truetype");
+    font-display: swap;
+    font-weight: 700;
+  }
+
   :global(html),
   :global(body) {
     margin: 0;
     overflow-x: hidden;
+  }
+
+  :global(body),
+  :global(button),
+  :global(input),
+  :global(select),
+  :global(textarea) {
+    color: #000;
+    font-family: "8bit Operator", monospace;
+  }
+
+  :global(body *) {
+    color: #000 !important;
+  }
+
+  :global(svg text),
+  :global(svg title) {
+    color: #000 !important;
+    fill: #000 !important;
+  }
+
+  :global(input::placeholder) {
+    color: #000 !important;
+    opacity: 1;
+  }
+
+  :global(h1),
+  :global(h2),
+  :global(h3),
+  :global(h4),
+  :global(h5),
+  :global(h6),
+  :global(strong),
+  :global(.game-title),
+  :global(.company-label),
+  :global(.search-result strong),
+  :global(.exploration-game-summary strong) {
+    font-family: "8bit Operator", monospace;
+    font-weight: 700;
+  }
+
+  :global(svg text) {
+    font-family: "8bit Operator", monospace;
   }
 
   .screen-blurring {
@@ -1009,7 +1069,7 @@
   .world-view {
     height: calc(100vh - 75px);
     overflow-x: auto;
-    overflow-y: hidden;
+    overflow-y: visible;
     background: #fff;
     scrollbar-width: thin;
   }
@@ -1126,24 +1186,27 @@
 
   .npc-prompt {
     position: absolute;
-    bottom: calc(100% + clamp(2rem, 4.167vw, 5rem));
+    bottom: calc(100% + clamp(1.25rem, 2vw, 2rem));
     left: 50%;
     box-sizing: border-box;
     display: grid;
     place-items: center;
-    width: max-content;
-    max-width: min(90vw, 100rem);
+    width: min(82vw, 50rem);
+    max-width: min(82vw, 50rem);
     min-height: 0;
-    gap: clamp(0.25rem, 0.4vw, 0.4rem);
-    padding: clamp(0.5rem, 1vw, 1rem) clamp(0.75rem, 1.5vw, 1.5rem);
+    gap: clamp(0.3rem, 0.5vw, 0.6rem);
+    padding: clamp(1.1rem, 1.8vw, 1.75rem) clamp(1.25rem, 2.5vw, 2.5rem) clamp(1.45rem, 2.4vw, 2.25rem);
     transform: translateX(-50%);
-    border-radius: clamp(2rem, 4.167vw, 5rem);
+    border: 0.35rem solid #444;
+    border-radius: 1.5rem;
     background: #fff;
-    box-shadow: 0 2rem 4rem #1e3a8a33;
-    color: #1e3a8a;
-    font-size: clamp(0.9rem, 1.25vw, 1.5rem);
-    font-weight: 700;
-    line-height: 1.05;
+    box-shadow: 0.45rem 0.45rem 0 #000;
+    color: #000;
+    animation: dialog-breathe 2.4s ease-in-out infinite;
+    will-change: transform;
+    font-size: clamp(0.72rem, 0.9vw, 1rem);
+    font-weight: 400;
+    line-height: 1.25;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1170,15 +1233,38 @@
     object-fit: cover;
   }
 
+  .npc-prompt::before {
+    position: absolute;
+    bottom: -0.95rem;
+    left: 50%;
+    width: 0;
+    height: 0;
+    border-right: 0.95rem solid transparent;
+    border-left: 0.95rem solid transparent;
+    border-top: 0.95rem solid #fff;
+    content: "";
+    transform: translateX(-50%);
+    z-index: 2;
+  }
+
   .npc-prompt::after {
     position: absolute;
-    bottom: clamp(-1rem, -2vw, -0.6rem);
+    bottom: -1.3rem;
     left: 50%;
-    width: clamp(1.2rem, 2vw, 2.4rem);
-    height: clamp(1.2rem, 2vw, 2.4rem);
-    transform: translateX(-50%) rotate(45deg);
-    background: #fff;
+    width: 0;
+    height: 0;
+    border-right: 1.3rem solid transparent;
+    border-left: 1.3rem solid transparent;
+    border-top: 1.3rem solid #444;
     content: "";
+    transform: translateX(-50%);
+    filter: drop-shadow(0.35rem 0.35rem 0 #000);
+    z-index: 1;
+  }
+
+  @keyframes dialog-breathe {
+    0%, 100% { transform: translateX(-50%) translateY(0); }
+    50% { transform: translateX(-50%) translateY(-0.2rem); }
   }
 
   .npc-prompt kbd {
@@ -1440,6 +1526,10 @@
     }
   }
 </style>
+
+
+
+
 
 
 
