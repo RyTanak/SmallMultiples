@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   import * as d3 from "d3";
   import { onMount } from "svelte";
   import { asset } from "$app/paths";
@@ -15,18 +15,29 @@
   import DeveloperSuccess from "$lib/CarlVis/DeveloperSuccess.svelte";
   import Glyphs from "$lib/EricVis/Glyphs.svelte";
   import type { SteamGame } from "../types";
-  const ankylosaurusSprite = asset("/dino_pngs/ankylosaurus/ankylosaurus_green.png");
-  const brachiosaurusSprite = asset("/dino_pngs/brachiosaurus/brachiosaurus_orange.png");
+  const ankylosaurusSprite = asset(
+    "/dino_pngs/ankylosaurus/ankylosaurus_green.png",
+  );
+  const brachiosaurusSprite = asset(
+    "/dino_pngs/brachiosaurus/brachiosaurus_orange.png",
+  );
   const desertTileset = asset("/dino_pngs/desert/desert_tileset.png");
   const skyBackground = asset("/dino_pngs/sky/Clouds 1/1.png");
-  const parasaurolophusSprite = asset("/dino_pngs/parasaurolophus/parasaurolophus_green.png");
+  const parasaurolophusSprite = asset(
+    "/dino_pngs/parasaurolophus/parasaurolophus_green.png",
+  );
   const raptorSprite = asset("/dino_pngs/raptor/raptor_orange.png");
-  const spinosaurusSprite = asset("/dino_pngs/spinosaurus/spinosaurus_blue.png");
-  const stegosaurusSprite = asset("/dino_pngs/stegosaurus/stegosaurus_blue.png");
+  const spinosaurusSprite = asset(
+    "/dino_pngs/spinosaurus/spinosaurus_blue.png",
+  );
+  const stegosaurusSprite = asset(
+    "/dino_pngs/stegosaurus/stegosaurus_blue.png",
+  );
   const trexSprite = asset("/dino_pngs/trex/trex_green.png");
   const quizSprite = asset("/dino_pngs/trex/trex_blue.png");
-  const triceratopsSprite = asset("/dino_pngs/triceratops/triceratops_orange.png");
-
+  const triceratopsSprite = asset(
+    "/dino_pngs/triceratops/triceratops_orange.png",
+  );
 
   let games: SteamGame[] = $state.raw([]);
   let loading = $state(true);
@@ -35,20 +46,45 @@
   let playerPosition = $state(80);
   let worldOffset = $state(0);
   let showIntro = $state(true);
-  let transitionPhase = $state<"idle" | "pixelating" | "revealing">("idle");
+  let transitionPhase = $state<
+    | "idle"
+    | "pixelating"
+    | "revealing"
+    | "visualization-dropping"
+    | "visualization-arriving"
+    | "visualization-exiting"
+    | "visualization-pulling"
+    | "quiz-dropping"
+    | "quiz-arriving"
+    | "quiz-exiting"
+    | "quiz-pulling"
+  >("idle");
   let activeVisualization = $state<number | null>(null);
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationMessageIndex = $state(0);
   let chartPhase = $state<"tutorial" | "analysis" | "exploration">("tutorial");
-  const chartGuide = $derived(activeVisualization === 1 ? scatterGuide : activeVisualization === 3 ? heatmapGuide : undefined);
-  const chartSteps = $derived(chartPhase === "exploration" ? undefined : chartGuide?.[chartPhase]);
+  const chartGuide = $derived(
+    activeVisualization === 1
+      ? scatterGuide
+      : activeVisualization === 3
+        ? heatmapGuide
+        : undefined,
+  );
+  const chartSteps = $derived(
+    chartPhase === "exploration" ? undefined : chartGuide?.[chartPhase],
+  );
   const chartStep = $derived(chartSteps?.[visualizationMessageIndex]);
-  const lastChartStep = $derived(chartSteps !== undefined && visualizationMessageIndex === chartSteps.length - 1);
+  const lastChartStep = $derived(
+    chartSteps !== undefined &&
+      visualizationMessageIndex === chartSteps.length - 1,
+  );
   const chartAdvanceLabel = $derived.by(() => {
     if (!lastChartStep) return chartStep?.action ? "Skip step" : "Continue";
     if (chartPhase === "tutorial") return "Continue";
-    return activeVisualization === 3 ? "Explore the heatmap" : "Explore the graphs";
+    return activeVisualization === 3
+      ? "Explore the heatmap"
+      : "Explore the graphs";
   });
   let npc7TutorialFilter = $state<"all" | "indie" | "aaa" | "value">("all");
   let clearGlyphSelectionToken = $state(0);
@@ -70,7 +106,8 @@
   const quizQuestions = [
     {
       title: "Value Comparison",
-      question: "How does the Value (playtime per dollar) of indie games compare to AAA games?",
+      question:
+        "How does the Value (playtime per dollar) of indie games compare to AAA games?",
       options: {
         A: "Indie games provide much higher Value than AAA games",
         B: "AAA games provide much higher Value than indie games",
@@ -81,7 +118,8 @@
     },
     {
       title: "Indie Game Ownership",
-      question: "In most indie genres shown in the heatmap, which price range accounts for the largest share of estimated owners?",
+      question:
+        "In most indie genres shown in the heatmap, which price range accounts for the largest share of estimated owners?",
       options: {
         A: "Free games",
         B: "Paid games under $20",
@@ -92,7 +130,8 @@
     },
     {
       title: "Positive Reviews",
-      question: "What can we say about the share of positive reviews for indie and non-indie games?",
+      question:
+        "What can we say about the share of positive reviews for indie and non-indie games?",
       options: {
         A: "Both groups include games with high percentages of positive reviews.",
         B: "High percentages of positive reviews are mostly limited to indie games.",
@@ -118,8 +157,14 @@
   const introSpeechBubble =
     "I just found out that both Undertale and Fallout New Vegas have similar sales estimes, but their budgets were so different (50k vs 8m). How do indie games compete with so many less resources? I must consult the village elders!";
   const introGameImages = [
-    { src: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/391540/header.jpg?t=1757349115", alt: "Undertale header image" },
-    { src: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/22380/header.jpg", alt: "Fallout: New Vegas header image" }
+    {
+      src: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/391540/header.jpg?t=1757349115",
+      alt: "Undertale header image",
+    },
+    {
+      src: "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/22380/header.jpg",
+      alt: "Fallout: New Vegas header image",
+    },
   ];
   const npcSpeechBubbles = [
     "Let's get a broad look at the indie/non indie trends!",
@@ -154,21 +199,44 @@
     "Even though indie games are typically much shorter than AAA games, they end up having similar value thanks to the cheaper price point of indies. This fact plays to the indies' advantage, as a shorter, cheaper game has a lower barrier to entry for players, and players can worry less about how much value they are getting.",
     "Of course, there are caveats and outliers to the patterns I have mentioned. Feel free to explore those yourself and press space once you are ready to leave.",
   ];
-  const npc7TutorialImageSets: Record<number, { src: string; alt: string }[]> = {
-    9: [
-      { src: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/319510/header.jpg?t=1666889251", alt: "Five Nights at Freddy's" },
-      { src: "https://image.api.playstation.com/vulcan/ap/rnd/202010/2220/RfRnyMuPPdQraj09cluhX5yZ.png", alt: "Risk of Rain 2" },
-    ],
-    10: [
-      { src: "https://upload.wikimedia.org/wikipedia/en/1/1b/Monster_Hunter_World_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original", alt: "Monster Hunter: World" },
-      { src: "https://upload.wikimedia.org/wikipedia/en/4/47/Tom_Clancy%27s_Rainbow_Six_Siege_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original", alt: "Tom Clancy's Rainbow Six Siege" },
-    ],
-    11: [
-      { src: "https://upload.wikimedia.org/wikipedia/en/d/df/Resident_Evil_4_remake_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original", alt: "Resident Evil 4" },
-      { src: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT4mmEA7pajIxe51kLWFQcBrSSsDRGxB-GJAQ_W7mjiSA&s=10", alt: "Don't Starve" },
-    ],
-  };
-  const activeNpc7TutorialImages = $derived(activeVisualization === 6 ? npc7TutorialImageSets[visualizationMessageIndex] : undefined);
+  const npc7TutorialImageSets: Record<number, { src: string; alt: string }[]> =
+    {
+      9: [
+        {
+          src: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/319510/header.jpg?t=1666889251",
+          alt: "Five Nights at Freddy's",
+        },
+        {
+          src: "https://image.api.playstation.com/vulcan/ap/rnd/202010/2220/RfRnyMuPPdQraj09cluhX5yZ.png",
+          alt: "Risk of Rain 2",
+        },
+      ],
+      10: [
+        {
+          src: "https://upload.wikimedia.org/wikipedia/en/1/1b/Monster_Hunter_World_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
+          alt: "Monster Hunter: World",
+        },
+        {
+          src: "https://upload.wikimedia.org/wikipedia/en/4/47/Tom_Clancy%27s_Rainbow_Six_Siege_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
+          alt: "Tom Clancy's Rainbow Six Siege",
+        },
+      ],
+      11: [
+        {
+          src: "https://upload.wikimedia.org/wikipedia/en/d/df/Resident_Evil_4_remake_cover_art.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
+          alt: "Resident Evil 4",
+        },
+        {
+          src: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT4mmEA7pajIxe51kLWFQcBrSSsDRGxB-GJAQ_W7mjiSA&s=10",
+          alt: "Don't Starve",
+        },
+      ],
+    };
+  const activeNpc7TutorialImages = $derived(
+    activeVisualization === 6
+      ? npc7TutorialImageSets[visualizationMessageIndex]
+      : undefined,
+  );
   const visualizationSpeechBubbles = [
     [
       "This is a parallel coordinates chart. Each line represents a game. Indie games are colored orange. Feel free to hover over a line to see what game it represents!",
@@ -235,13 +303,58 @@
     }, 420);
   };
 
+  const enterVisualization = (index: number) => {
+    if (transitionPhase !== "idle") return;
+    activeVisualization = index;
+    visualizationMessageIndex = 0;
+    chartPhase = "tutorial";
+    npc7TutorialFilter = "all";
+    clearGlyphSelectionToken += 1;
+    transitionPhase = "visualization-dropping";
+    window.setTimeout(() => {
+      transitionPhase = "visualization-arriving";
+      window.setTimeout(() => (transitionPhase = "idle"), 1100);
+    }, 1100 + 1500);
+  };
+
   const exitVisualization = () => {
-    transitionTo(() => {
-      activeVisualization = null;
-      visualizationMessageIndex = 0;
-      chartPhase = "tutorial";
-      centerWorldOnPlayer();
-    });
+    if (transitionPhase !== "idle") return;
+    transitionPhase = "visualization-exiting";
+    window.setTimeout(() => {
+      transitionPhase = "visualization-pulling";
+      window.setTimeout(() => {
+        activeVisualization = null;
+        visualizationMessageIndex = 0;
+        chartPhase = "tutorial";
+        centerWorldOnPlayer();
+        transitionPhase = "idle";
+      }, 700);
+    }, 1300);
+  };
+
+  const enterQuiz = () => {
+    if (transitionPhase !== "idle") return;
+    quizQuestionIndex = 0;
+    quizAnswer = "";
+    quizSubmitted = false;
+    activeQuiz = true;
+    transitionPhase = "quiz-dropping";
+    window.setTimeout(() => {
+      transitionPhase = "quiz-arriving";
+      window.setTimeout(() => (transitionPhase = "idle"), 1100);
+    }, 1100 + 1500);
+  };
+
+  const exitQuiz = (update: () => void) => {
+    if (transitionPhase !== "idle") return;
+    transitionPhase = "quiz-exiting";
+    window.setTimeout(() => {
+      transitionPhase = "quiz-pulling";
+      window.setTimeout(() => {
+        update();
+        transitionPhase = "idle";
+      }, 700);
+    }, 1300);
   };
 
   const continueChartGuide = () => {
@@ -253,38 +366,62 @@
     }
   };
 
-  const handleChartTutorialAction = (action: NonNullable<NonNullable<typeof chartStep>["action"]>) => {
+  const handleChartTutorialAction = (
+    action: NonNullable<NonNullable<typeof chartStep>["action"]>,
+  ) => {
     if (chartStep?.action === action) continueChartGuide();
   };
 
   const normalizeExplorationTitle = (value: string) =>
-    value.toLocaleLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+    value
+      .toLocaleLowerCase()
+      .replace(/&/g, " and ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
   const titleEditDistance = (first: string, second: string) => {
-    const previous = Array.from({ length: second.length + 1 }, (_, index) => index);
+    const previous = Array.from(
+      { length: second.length + 1 },
+      (_, index) => index,
+    );
     for (let row = 1; row <= first.length; row += 1) {
       const current = [row];
       for (let column = 1; column <= second.length; column += 1) {
         current[column] = Math.min(
           current[column - 1] + 1,
           previous[column] + 1,
-          previous[column - 1] + (first[row - 1] === second[column - 1] ? 0 : 1)
+          previous[column - 1] +
+            (first[row - 1] === second[column - 1] ? 0 : 1),
         );
       }
-      for (let column = 0; column <= second.length; column += 1) previous[column] = current[column];
+      for (let column = 0; column <= second.length; column += 1)
+        previous[column] = current[column];
     }
     return previous[second.length];
   };
   const closestExplorationGame = (query: string) => {
     const normalizedQuery = normalizeExplorationTitle(query);
     if (!normalizedQuery) return null;
-    return games
-      .map((game) => {
-        const normalizedTitle = normalizeExplorationTitle(game.name);
-        const distanceScore = 1 - titleEditDistance(normalizedQuery, normalizedTitle) / Math.max(normalizedQuery.length, normalizedTitle.length, 1);
-        const containsScore = normalizedTitle.includes(normalizedQuery) || normalizedQuery.includes(normalizedTitle) ? 0.25 : 0;
-        return { game, score: Math.min(1, distanceScore + containsScore) };
-      })
-      .sort((first, second) => second.score - first.score || first.game.name.length - second.game.name.length)[0] ?? null;
+    return (
+      games
+        .map((game) => {
+          const normalizedTitle = normalizeExplorationTitle(game.name);
+          const distanceScore =
+            1 -
+            titleEditDistance(normalizedQuery, normalizedTitle) /
+              Math.max(normalizedQuery.length, normalizedTitle.length, 1);
+          const containsScore =
+            normalizedTitle.includes(normalizedQuery) ||
+            normalizedQuery.includes(normalizedTitle)
+              ? 0.25
+              : 0;
+          return { game, score: Math.min(1, distanceScore + containsScore) };
+        })
+        .sort(
+          (first, second) =>
+            second.score - first.score ||
+            first.game.name.length - second.game.name.length,
+        )[0] ?? null
+    );
   };
 
   const findExplorationGame = (event: SubmitEvent) => {
@@ -292,23 +429,40 @@
     const query = explorationQuery.trim();
     const normalizedQuery = normalizeExplorationTitle(query);
     const exactMatch = normalizedQuery
-      ? games.find((game) => normalizeExplorationTitle(game.name) === normalizedQuery)
+      ? games.find(
+          (game) => normalizeExplorationTitle(game.name) === normalizedQuery,
+        )
       : null;
     const closestMatch = exactMatch ? null : closestExplorationGame(query);
     const closestGame = closestMatch?.game ?? null;
-    const closestScore = closestGame && normalizedQuery
-      ? 1 - titleEditDistance(normalizedQuery, normalizeExplorationTitle(closestGame.name)) / Math.max(normalizedQuery.length, normalizeExplorationTitle(closestGame.name).length, 1)
-      : 0;
-    const match = exactMatch ?? (closestGame && closestScore >= 0.45 ? closestGame : null);
+    const closestScore =
+      closestGame && normalizedQuery
+        ? 1 -
+          titleEditDistance(
+            normalizedQuery,
+            normalizeExplorationTitle(closestGame.name),
+          ) /
+            Math.max(
+              normalizedQuery.length,
+              normalizeExplorationTitle(closestGame.name).length,
+              1,
+            )
+        : 0;
+    const match =
+      exactMatch ?? (closestGame && closestScore >= 0.45 ? closestGame : null);
     if (!match) {
       explorationGame = null;
       explorationSearchNotice = "";
-      explorationSearchError = query ? "No close title match found. Try a little more of the game title." : "Enter a game title to search.";
+      explorationSearchError = query
+        ? "No close title match found. Try a little more of the game title."
+        : "Enter a game title to search.";
       return;
     }
     explorationGame = match;
     explorationSearchError = "";
-    explorationSearchNotice = exactMatch ? "" : `Showing closest match: ${match.name}`;
+    explorationSearchNotice = exactMatch
+      ? ""
+      : `Showing closest match: ${match.name}`;
   };
 
   const parseList = (value: string | undefined) =>
@@ -346,7 +500,11 @@
 
   $effect(() => {
     const bubble = visualizationBubble;
-    if (activeVisualization === null || !bubble || chartPhase === "exploration") {
+    if (
+      activeVisualization === null ||
+      !bubble ||
+      chartPhase === "exploration"
+    ) {
       visualizationBubbleHeight = 0;
       return;
     }
@@ -428,7 +586,8 @@
 
     const handleKeydown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const isChartSlider = chartSteps && target?.matches('input[type="range"]');
+      const isChartSlider =
+        chartSteps && target?.matches('input[type="range"]');
       const isEditable =
         target?.isContentEditable ||
         (target?.tagName === "INPUT" && !isChartSlider) ||
@@ -466,12 +625,7 @@
               npc7TutorialFilter = "all";
               visualizationMessageIndex = 12;
             } else if (visualizationMessageIndex === 12) {
-              transitionTo(() => {
-                activeVisualization = null;
-                visualizationMessageIndex = 0;
-                npc7TutorialFilter = "all";
-                centerWorldOnPlayer();
-              });
+              exitVisualization();
             }
             return;
           }
@@ -484,10 +638,15 @@
           }
           return;
         }
-        if (activeQuiz || explorationComplete) {
+        if (activeQuiz) {
+          event.preventDefault();
+          exitQuiz(() => {
+            activeQuiz = false;
+            centerWorldOnPlayer();
+          });
+        } else if (explorationComplete) {
           event.preventDefault();
           transitionTo(() => {
-            activeQuiz = false;
             explorationComplete = false;
             centerWorldOnPlayer();
           });
@@ -511,24 +670,13 @@
         if (nearbyNpc !== -1) {
           event.preventDefault();
           interactedNpcs[nearbyNpc] = true;
-          transitionTo(() => {
-            activeVisualization = nearbyNpc;
-            visualizationMessageIndex = 0;
-            chartPhase = "tutorial";
-            npc7TutorialFilter = "all";
-            clearGlyphSelectionToken += 1;
-          });
+          enterVisualization(nearbyNpc);
         } else if (
           Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE &&
           allNpcsInteracted
         ) {
           event.preventDefault();
-          transitionTo(() => {
-            quizQuestionIndex = 0;
-            quizAnswer = "";
-            quizSubmitted = false;
-            activeQuiz = true;
-          });
+          enterQuiz();
         }
         return;
       }
@@ -590,7 +738,7 @@
       return;
     }
 
-    transitionTo(() => {
+    exitQuiz(() => {
       activeQuiz = false;
       explorationComplete = true;
     });
@@ -644,11 +792,14 @@
 </script>
 
 <div
-  class:screen-blurring={transitionPhase !== "idle"}
+  class:screen-blurring={transitionPhase === "pixelating"}
   class:screen-blurring-revealing={transitionPhase === "revealing"}
 >
   {#if activeVisualization === null && !explorationComplete && !activeQuiz}
-    <header class="page-header" style={`background-image: url("${skyBackground}")`}>
+    <header
+      class="page-header"
+      style={`background-image: url("${skyBackground}")`}
+    >
       <p class="keyboard-hint">
         <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
         <kbd>Space</kbd> return
@@ -662,52 +813,102 @@
   {:else if activeVisualization !== null}
     <main
       class="visualization-view"
+      class:visualization-dropping={transitionPhase ===
+        "visualization-dropping"}
+      class:visualization-exiting={transitionPhase === "visualization-exiting"}
+      class:visualization-pulling={transitionPhase === "visualization-pulling"}
       aria-label={visualizationTitles[activeVisualization]}
       style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
     >
-      {#if chartPhase !== "exploration"}
+      {#if activeVisualization !== null}
+        <div
+          class="visualization-character-stage"
+          class:characters-arriving={transitionPhase ===
+            "visualization-arriving"}
+          class:characters-settled={transitionPhase === "idle"}
+          class:characters-exiting={transitionPhase === "visualization-exiting"}
+          aria-hidden="true"
+        >
+          <div
+            class="visualization-transition-character visualization-transition-npc"
+          >
+            <img src={npcSprites[activeVisualization].src} alt="" />
+          </div>
+          <div
+            class="visualization-transition-character visualization-transition-player"
+          >
+            <img src={trexSprite} alt="" />
+          </div>
+        </div>
+      {/if}
+      {#if chartPhase !== "exploration" && transitionPhase === "idle"}
         <div
           class="npc-prompt visualization-speech-bubble"
           bind:this={visualizationBubble}
           aria-live="polite"
         >
-          {#if chartPhase === "analysis" && (activeVisualization === 1 || activeVisualization === 3)}<span class="speech-phase-label">Analysis</span>{/if}
-          <span>
-            {chartStep?.message ?? (activeVisualization === 6
-              ? npc7Dialogues[visualizationMessageIndex]
-              : visualizationSpeechBubbles[activeVisualization][
-                  visualizationMessageIndex
-                ])}
-          </span>
+          {#if chartPhase === "analysis" && (activeVisualization === 1 || activeVisualization === 3)}<span
+              class="speech-phase-label"
+            >
+              Analysis
+            </span>{/if}
+          {#if activeVisualization === 6 && visualizationMessageIndex === 12}
+            <span>
+              Of course, there are caveats and outliers to the patterns I have
+              mentioned. Feel free to explore those yourself and press
+              <kbd>Space</kbd> once you are ready to leave.
+            </span>
+          {:else}
+            <span>
+              {chartStep?.message ??
+                (activeVisualization === 6
+                  ? npc7Dialogues[visualizationMessageIndex]
+                  : visualizationSpeechBubbles[activeVisualization][
+                      visualizationMessageIndex
+                    ])}
+            </span>
+          {/if}
           {#if chartStep}
             <span class="tutorial-navigation">
               <button
                 type="button"
                 onclick={continueChartGuide}
-                onkeydown={(event) => { if (event.key === " ") event.stopPropagation(); }}
-              >{chartAdvanceLabel}</button>
+                onkeydown={(event) => {
+                  if (event.key === " ") event.stopPropagation();
+                }}
+              >
+                {chartAdvanceLabel}
+              </button>
               or press <kbd>Space</kbd>
             </span>
           {:else if activeVisualization !== 6 || visualizationMessageIndex === 0}
             <span>
-              Press <kbd>Space</kbd> to {visualizationMessageIndex === 2 ? "exit the visualization" : "continue"}.
+              Press <kbd>Space</kbd> to {visualizationMessageIndex === 2
+                ? "exit the visualization"
+                : "continue"}.
             </span>
           {/if}
         </div>
       {/if}
       {#if activeNpc7TutorialImages}
-      <div class="tutorial-image-stack" aria-label="Games referenced by this dialogue">
-        {#each activeNpc7TutorialImages as image}
-          <img src={image.src} alt={image.alt} />
-        {/each}
-      </div>
-    {/if}
+        <div
+          class="tutorial-image-stack"
+          aria-label="Games referenced by this dialogue"
+        >
+          {#each activeNpc7TutorialImages as image}
+            <img src={image.src} alt={image.alt} />
+          {/each}
+        </div>
+      {/if}
       {#if chartGuide}
         <div class="visualization-heading">
           <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
           <h1>{visualizationTitles[activeVisualization]}</h1>
           {#if chartPhase === "exploration"}
-            <p>Explore the {activeVisualization === 3 ? "heatmap" : "graphs"}. Use the Exit visualization button below to return.</p>
+            <p>
+              Explore the {activeVisualization === 3 ? "heatmap" : "graphs"}.
+              Use the Exit visualization button below to return.
+            </p>
           {/if}
         </div>
       {:else if activeVisualization === 6}
@@ -720,7 +921,9 @@
       {:else if activeVisualization === 1}
         <PLPScatter
           {games}
-          tutorialStep={chartPhase === "exploration" ? undefined : scatterGuide[chartPhase][visualizationMessageIndex]}
+          tutorialStep={chartPhase === "exploration"
+            ? undefined
+            : scatterGuide[chartPhase][visualizationMessageIndex]}
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           onTutorialAction={handleChartTutorialAction}
@@ -731,7 +934,9 @@
       {:else if activeVisualization === 3}
         <GPHeatmap
           {games}
-          tutorialStep={chartPhase === "exploration" ? undefined : heatmapGuide[chartPhase][visualizationMessageIndex]}
+          tutorialStep={chartPhase === "exploration"
+            ? undefined
+            : heatmapGuide[chartPhase][visualizationMessageIndex]}
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           onTutorialAction={handleChartTutorialAction}
@@ -744,17 +949,42 @@
       {:else}
         <Glyphs
           {games}
-          interactionEnabled={activeVisualization === 6 && [3, 5, 7, 9, 10, 11, 12].includes(visualizationMessageIndex)}
-          tutorialFilter={activeVisualization === 6 ? npc7TutorialFilter : "all"}
+          interactionEnabled={activeVisualization === 6 &&
+            [3, 5, 7, 9, 10, 11, 12].includes(visualizationMessageIndex)}
+          tutorialFilter={activeVisualization === 6
+            ? npc7TutorialFilter
+            : "all"}
           clearSelectionToken={clearGlyphSelectionToken}
           onSelectionChange={handleGlyphSelectionChange}
         />
       {/if}
     </main>
   {:else if activeQuiz}
-    <main class="quiz-view" aria-labelledby="quiz-title">
+    <main
+      class="quiz-view"
+      class:visualization-dropping={transitionPhase === "quiz-dropping"}
+      class:visualization-pulling={transitionPhase === "quiz-pulling"}
+      class:quiz-screen-exiting={transitionPhase === "quiz-exiting"}
+      aria-labelledby="quiz-title"
+    >
+      <div
+        class="visualization-character-stage"
+        class:characters-arriving={transitionPhase === "quiz-arriving"}
+        class:characters-settled={transitionPhase === "idle"}
+        class:characters-exiting={transitionPhase === "quiz-exiting"}
+        aria-hidden="true"
+      >
+        <div class="visualization-transition-character visualization-transition-npc">
+          <img src={quizSprite} alt="" />
+        </div>
+        <div class="visualization-transition-character visualization-transition-player">
+          <img src={trexSprite} alt="" />
+        </div>
+      </div>
       <div class="quiz-card">
-        <p class="quiz-kicker" aria-live="polite">Final challenge Â· Question {quizQuestionIndex + 1} of {quizQuestions.length}</p>
+        <p class="quiz-kicker" aria-live="polite">
+          Final challenge Â· Question {quizQuestionIndex + 1} of {quizQuestions.length}
+        </p>
         <h1 id="quiz-title">{quizQuestion.title}</h1>
         <form onsubmit={submitQuiz}>
           <fieldset>
@@ -766,7 +996,8 @@
                   name="quiz-answer"
                   {value}
                   bind:group={quizAnswer}
-                /> {value}. {label}
+                />
+                {value}. {label}
               </label>
             {/each}
           </fieldset>
@@ -790,45 +1021,79 @@
       <div class="visualization-heading">
         <p>Quiz complete</p>
         <h1 id="exploration-title">Exploration</h1>
-        <p>Search for an exact game title, then compare it across all seven visualizations.</p>
+        <p>
+          Search for an exact game title, then compare it across all seven
+          visualizations.
+        </p>
         <p>Press <kbd>Space</kbd> to return to the character world.</p>
       </div>
       <form class="exploration-search" onsubmit={findExplorationGame}>
         <label for="exploration-game">Game title</label>
         <div class="exploration-search-row">
-          <input id="exploration-game" type="search" bind:value={explorationQuery} autocomplete="off" spellcheck="false" placeholder="Enter an exact game title" />
+          <input
+            id="exploration-game"
+            type="search"
+            bind:value={explorationQuery}
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Enter an exact game title"
+          />
           <button type="submit">Find game</button>
         </div>
-        {#if explorationSearchError}<p class="exploration-error" role="alert">{explorationSearchError}</p>{/if}
-        {#if explorationSearchNotice}<p class="exploration-notice" role="status">{explorationSearchNotice}</p>{/if}
+        {#if explorationSearchError}<p class="exploration-error" role="alert">
+            {explorationSearchError}
+          </p>{/if}
+        {#if explorationSearchNotice}<p
+            class="exploration-notice"
+            role="status"
+          >
+            {explorationSearchNotice}
+          </p>{/if}
       </form>
       <nav class="exploration-tabs" aria-label="Exploration visualizations">
         {#each visualizationTitles as title, index}
-          <button class:active-exploration-tab={explorationVisualization === index} type="button" onclick={() => (explorationVisualization = index)}>{title}</button>
+          <button
+            class:active-exploration-tab={explorationVisualization === index}
+            type="button"
+            onclick={() => (explorationVisualization = index)}
+          >
+            {title}
+          </button>
         {/each}
       </nav>
       {#if explorationGame}
         <div class="exploration-game-summary">
-          {#if explorationGame.header_image}<img src={explorationGame.header_image} alt={`${explorationGame.name} header image`} />{/if}
-          <div><strong>{explorationGame.name}</strong><span>{explorationGame.developer} Â· {explorationGame.genres.join(", ") || "Unknown genre"}</span></div>
+          {#if explorationGame.header_image}<img
+              src={explorationGame.header_image}
+              alt={`${explorationGame.name} header image`}
+            />{/if}
+          <div>
+            <strong>{explorationGame.name}</strong><span>
+              {explorationGame.developer} Â· {explorationGame.genres.join(
+                ", ",
+              ) || "Unknown genre"}
+            </span>
+          </div>
         </div>
         {#if explorationVisualization === 0}
-          <ParallelCoords {games} explorationGame={explorationGame} />
+          <ParallelCoords {games} {explorationGame} />
         {:else if explorationVisualization === 1}
-          <PLPScatter {games} explorationGame={explorationGame} />
+          <PLPScatter {games} {explorationGame} />
         {:else if explorationVisualization === 2}
-          <PriceTrend {games} explorationGame={explorationGame} />
+          <PriceTrend {games} {explorationGame} />
         {:else if explorationVisualization === 3}
-          <GPHeatmap {games} explorationGame={explorationGame} />
+          <GPHeatmap {games} {explorationGame} />
         {:else if explorationVisualization === 4}
-          <SplitGenreReviews {games} explorationGame={explorationGame} />
+          <SplitGenreReviews {games} {explorationGame} />
         {:else if explorationVisualization === 5}
-          <DeveloperSuccess {games} explorationGame={explorationGame} />
+          <DeveloperSuccess {games} {explorationGame} />
         {:else}
-          <Glyphs {games} explorationGame={explorationGame} />
+          <Glyphs {games} {explorationGame} />
         {/if}
       {:else}
-        <div class="exploration-placeholder">Find a game to begin exploring.</div>
+        <div class="exploration-placeholder">
+          Find a game to begin exploring.
+        </div>
       {/if}
     </main>
   {:else}
@@ -861,14 +1126,18 @@
           style={`left: ${playerPosition}px`}
           aria-label="Player character"
         >
-          <img class="dino-sprite" src={trexSprite} alt="Green T-rex player character" />
+          <img
+            class="dino-sprite"
+            src={trexSprite}
+            alt="Green T-rex player character"
+          />
           {#if showIntro}
-            <div
-              class="npc-prompt player-prompt"
-              aria-live="polite"
-            >
+            <div class="npc-prompt player-prompt" aria-live="polite">
               <span>{introSpeechBubble}</span>
-              <div class="intro-game-images" aria-label="Games referenced in the opening message">
+              <div
+                class="intro-game-images"
+                aria-label="Games referenced in the opening message"
+              >
                 {#each introGameImages as image}
                   <img src={image.src} alt={image.alt} />
                 {/each}
@@ -882,10 +1151,14 @@
             class="npc"
             class:visited={visitedNpcs[index]}
             class:faces-left={playerPosition < position}
-            style={`left: ${position}px`}
+            style={`left: ${position}px; --npc-breathe-delay: ${index * 0.27}s`}
             aria-label={`NPC ${index + 1}: ${visualizationTitles[index]}`}
           >
-            <img class="dino-sprite" src={npcSprites[index].src} alt={`${npcSprites[index].name} NPC`} />
+            <img
+              class="dino-sprite"
+              src={npcSprites[index].src}
+              alt={`${npcSprites[index].name} NPC`}
+            />
             {#if Math.abs(position - playerPosition) <= COLLISION_DISTANCE}
               <div
                 class="npc-prompt"
@@ -900,7 +1173,7 @@
         <div
           class="quiz-square"
           class:faces-left={playerPosition < quizPosition}
-          style={`left: ${quizPosition}px`}
+          style={`left: ${quizPosition}px; --npc-breathe-delay: ${npcPositions.length * 0.27}s`}
           aria-label="Final quiz"
         >
           <img class="dino-sprite" src={quizSprite} alt="Blue T-rex quiz NPC" />
@@ -912,8 +1185,12 @@
                 ? "Press E to take the quiz"
                 : "Talk to all NPCs first"}
             >
-              {#if allNpcsInteracted}Press <kbd>E</kbd> to quiz{:else}Talk to
-                all NPCs first{/if}
+              {#if allNpcsInteracted}
+                <span>You have learned a lot on your journey. How about we put that knowledge to the test!</span>
+                <span>Press <kbd>E</kbd> to start quiz.</span>
+              {:else}
+                Talk to all NPCs first
+              {/if}
             </div>
           {/if}
         </div>
@@ -925,14 +1202,16 @@
 <style>
   @font-face {
     font-family: "8bit Operator";
-    src: url("/dino_pngs/textboxes/8-bit-operator/8bitOperatorPlus-Regular.ttf") format("truetype");
+    src: url("/dino_pngs/textboxes/8-bit-operator/8bitOperatorPlus-Regular.ttf")
+      format("truetype");
     font-display: swap;
     font-weight: 400;
   }
 
   @font-face {
     font-family: "8bit Operator";
-    src: url("/dino_pngs/textboxes/8-bit-operator/8bitOperatorPlus-Bold.ttf") format("truetype");
+    src: url("/dino_pngs/textboxes/8-bit-operator/8bitOperatorPlus-Bold.ttf")
+      format("truetype");
     font-display: swap;
     font-weight: 700;
   }
@@ -994,6 +1273,75 @@
 
   .screen-blurring-revealing {
     animation-name: restore-resolution;
+  }
+
+  .visualization-dropping {
+    animation: visualization-drop 1.1s cubic-bezier(0.2, 0.85, 0.3, 1) both;
+    transform-origin: center top;
+    will-change: transform;
+  }
+
+  .visualization-pulling {
+    animation: visualization-pull 700ms cubic-bezier(0.45, 0, 1, 1) forwards;
+    transform-origin: center top;
+    will-change: transform;
+  }
+
+  .visualization-view.visualization-exiting
+    > :not(.visualization-character-stage),
+  .visualization-view.visualization-pulling
+    > :not(.visualization-character-stage) {
+    animation: visualization-screen-fade 1.3s ease forwards;
+  }
+
+  .quiz-screen-exiting > :not(.visualization-character-stage),
+  .quiz-view.visualization-pulling > :not(.visualization-character-stage) {
+    animation: visualization-screen-fade 1.3s ease forwards;
+  }
+
+  @keyframes visualization-screen-fade {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes visualization-drop {
+    0% {
+      transform: translateY(-110vh);
+    }
+    52% {
+      transform: translateY(0);
+    }
+    65% {
+      transform: translateY(-8vh);
+    }
+    75% {
+      transform: translateY(0);
+    }
+    84% {
+      transform: translateY(-4vh);
+    }
+    91% {
+      transform: translateY(0);
+    }
+    96% {
+      transform: translateY(-1.5vh);
+    }
+    100% {
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes visualization-pull {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(-105vh);
+    }
   }
 
   @keyframes lose-resolution {
@@ -1092,7 +1440,6 @@
     background-size: 7000px calc(82vh + 13.5px - 3rem);
   }
 
-
   .ground {
     position: absolute;
     right: 0;
@@ -1146,6 +1493,12 @@
     z-index: 1;
   }
 
+  .npc,
+  .quiz-square {
+    width: clamp(6.3rem, 9vw, 8.1rem);
+    height: clamp(6.3rem, 9vw, 8.1rem);
+  }
+
   .dino-sprite {
     display: block;
     width: 100%;
@@ -1172,16 +1525,29 @@
   .npc .dino-sprite,
   .quiz-square .dino-sprite {
     animation: dino-breathe 2.2s ease-in-out infinite;
+    animation-delay: var(--npc-breathe-delay, 0s);
   }
 
   @keyframes dino-breathe {
-    0%, 100% { transform: scaleX(var(--sprite-direction)) translateY(0) scaleY(1); }
-    50% { transform: scaleX(var(--sprite-direction)) translateY(-0.12rem) scaleY(1.025); }
+    0%,
+    100% {
+      transform: scaleX(var(--sprite-direction)) translateY(0) scaleY(1);
+    }
+    50% {
+      transform: scaleX(var(--sprite-direction)) translateY(-0.12rem)
+        scaleY(1.025);
+    }
   }
 
   @keyframes dino-walk {
-    0%, 100% { transform: scaleX(var(--sprite-direction)) translateY(0) rotate(0deg); }
-    50% { transform: scaleX(var(--sprite-direction)) translateY(-0.2rem) rotate(-1.5deg); }
+    0%,
+    100% {
+      transform: scaleX(var(--sprite-direction)) translateY(0) rotate(0deg);
+    }
+    50% {
+      transform: scaleX(var(--sprite-direction)) translateY(-0.2rem)
+        rotate(-1.5deg);
+    }
   }
 
   .npc-prompt {
@@ -1195,7 +1561,8 @@
     max-width: min(82vw, 50rem);
     min-height: 0;
     gap: clamp(0.3rem, 0.5vw, 0.6rem);
-    padding: clamp(1.1rem, 1.8vw, 1.75rem) clamp(1.25rem, 2.5vw, 2.5rem) clamp(1.45rem, 2.4vw, 2.25rem);
+    padding: clamp(1.1rem, 1.8vw, 1.75rem) clamp(1.25rem, 2.5vw, 2.5rem)
+      clamp(1.45rem, 2.4vw, 2.25rem);
     transform: translateX(-50%);
     border: 0.35rem solid #444;
     border-radius: 1.5rem;
@@ -1263,8 +1630,13 @@
   }
 
   @keyframes dialog-breathe {
-    0%, 100% { transform: translateX(-50%) translateY(0); }
-    50% { transform: translateX(-50%) translateY(-0.2rem); }
+    0%,
+    100% {
+      transform: translateX(-50%) translateY(0);
+    }
+    50% {
+      transform: translateX(-50%) translateY(-0.2rem);
+    }
   }
 
   .npc-prompt kbd {
@@ -1396,20 +1768,95 @@
     font-weight: 700;
   }
 
-  .exploration-search { margin: 0 auto 1rem; width: min(100%, 48rem); }
-  .exploration-search label { display: block; margin-bottom: 0.35rem; color: #334155; font-weight: 700; }
-  .exploration-search-row { display: flex; gap: 0.5rem; }
-  .exploration-search input { min-width: 0; flex: 1; padding: 0.7rem 0.8rem; border: 1px solid #94a3b8; border-radius: 0.4rem; font: inherit; }
-  .exploration-search button { padding: 0.7rem 1rem; border: 0; border-radius: 0.4rem; background: #7c3aed; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
-  .exploration-error { margin: 0.45rem 0 0; color: #b91c1c; font-size: 0.85rem; }
-  .exploration-notice { margin: 0.45rem 0 0; color: #166534; font-size: 0.85rem; }
-  .exploration-tabs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0 auto 1rem; width: min(100%, 70rem); }
-  .exploration-tabs button { padding: 0.45rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; color: #475569; cursor: pointer; font: inherit; font-size: 0.82rem; }
-  .exploration-tabs button.active-exploration-tab { border-color: #7c3aed; background: #ede9fe; color: #5b21b6; font-weight: 700; }
-  .exploration-game-summary { display: flex; align-items: center; gap: 0.8rem; margin: 0 auto 1rem; padding: 0.6rem 0.8rem; width: min(100%, 70rem); border-left: 3px solid #7c3aed; background: #f5f3ff; }
-  .exploration-game-summary img { width: 7rem; height: 3.25rem; border-radius: 0.25rem; object-fit: cover; }
-  .exploration-game-summary div { display: grid; gap: 0.15rem; }
-  .exploration-game-summary span { color: #6b7280; font-size: 0.82rem; }
+  .exploration-search {
+    margin: 0 auto 1rem;
+    width: min(100%, 48rem);
+  }
+  .exploration-search label {
+    display: block;
+    margin-bottom: 0.35rem;
+    color: #334155;
+    font-weight: 700;
+  }
+  .exploration-search-row {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .exploration-search input {
+    min-width: 0;
+    flex: 1;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid #94a3b8;
+    border-radius: 0.4rem;
+    font: inherit;
+  }
+  .exploration-search button {
+    padding: 0.7rem 1rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: #7c3aed;
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .exploration-error {
+    margin: 0.45rem 0 0;
+    color: #b91c1c;
+    font-size: 0.85rem;
+  }
+  .exploration-notice {
+    margin: 0.45rem 0 0;
+    color: #166534;
+    font-size: 0.85rem;
+  }
+  .exploration-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin: 0 auto 1rem;
+    width: min(100%, 70rem);
+  }
+  .exploration-tabs button {
+    padding: 0.45rem 0.7rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.82rem;
+  }
+  .exploration-tabs button.active-exploration-tab {
+    border-color: #7c3aed;
+    background: #ede9fe;
+    color: #5b21b6;
+    font-weight: 700;
+  }
+  .exploration-game-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0 auto 1rem;
+    padding: 0.6rem 0.8rem;
+    width: min(100%, 70rem);
+    border-left: 3px solid #7c3aed;
+    background: #f5f3ff;
+  }
+  .exploration-game-summary img {
+    width: 7rem;
+    height: 3.25rem;
+    border-radius: 0.25rem;
+    object-fit: cover;
+  }
+  .exploration-game-summary div {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .exploration-game-summary span {
+    color: #6b7280;
+    font-size: 0.82rem;
+  }
 
   .visualization-view {
     position: relative;
@@ -1424,11 +1871,156 @@
   .visualization-speech-bubble {
     position: fixed;
     right: auto;
-    bottom: 1.5rem;
+    bottom: 0.75rem;
     left: 50%;
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
+  }
+
+  .visualization-speech-bubble::before {
+    top: 50%;
+    bottom: auto;
+    left: -1.5rem;
+    width: 1.5rem;
+    height: 2rem;
+    border: 0;
+    background: #fff;
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    transform: translateY(-50%);
+  }
+
+  .visualization-speech-bubble::after {
+    top: 50%;
+    right: auto;
+    bottom: auto;
+    left: -1.75rem;
+    width: 1.65rem;
+    height: 2.9rem;
+    border: 0;
+    background: #444;
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    transform: translateY(-50%);
+    filter: drop-shadow(-0.25rem 0.25rem 0 #000);
+  }
+
+  .visualization-character-stage {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 8;
+    height: 8rem;
+    pointer-events: none;
+  }
+
+  .visualization-transition-character {
+    position: absolute;
+    bottom: 0.5rem;
+    width: clamp(4rem, 6vw, 6rem);
+    height: clamp(4rem, 6vw, 6rem);
+    opacity: 0;
+  }
+
+  .visualization-transition-character img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    animation: visualization-character-breathe 2.2s ease-in-out infinite;
+  }
+
+  .visualization-transition-npc {
+    left: clamp(6.5rem, 16vw, 12rem);
+  }
+
+  .visualization-transition-npc img {
+    transform: scaleX(-1);
+  }
+
+  .visualization-transition-player {
+    left: clamp(1rem, 5vw, 4rem);
+  }
+
+  .characters-arriving .visualization-transition-npc {
+    animation: character-jump-in 850ms cubic-bezier(0.2, 0.8, 0.35, 1) forwards;
+  }
+
+  .characters-arriving .visualization-transition-player {
+    animation: character-jump-in 850ms 220ms cubic-bezier(0.2, 0.8, 0.35, 1)
+      forwards;
+  }
+
+  .characters-settled .visualization-transition-character {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .characters-exiting .visualization-transition-player {
+    animation: character-jump-out 1.05s cubic-bezier(0.35, 0, 0.8, 0.2) forwards;
+  }
+
+  .characters-exiting .visualization-transition-npc {
+    animation: character-jump-out 1.05s 180ms cubic-bezier(0.35, 0, 0.8, 0.2)
+      forwards;
+  }
+
+  @keyframes character-jump-in {
+    0% {
+      opacity: 1;
+      transform: translateY(110%);
+    }
+    58% {
+      opacity: 1;
+      transform: translateY(-1.8rem);
+    }
+    78% {
+      opacity: 1;
+      transform: translateY(0.2rem);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes character-jump-out {
+    0% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    28% {
+      opacity: 1;
+      transform: translateY(-2rem);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(115%);
+    }
+  }
+
+  @keyframes visualization-character-breathe {
+    0%,
+    100% {
+      transform: translateY(0) scaleY(1);
+    }
+    50% {
+      transform: translateY(-0.08rem) scaleY(1.02);
+    }
+  }
+
+  .visualization-transition-npc img {
+    animation-name: visualization-npc-breathe;
+  }
+
+  @keyframes visualization-npc-breathe {
+    0%,
+    100% {
+      transform: scaleX(-1) translateY(0) scaleY(1);
+    }
+    50% {
+      transform: scaleX(-1) translateY(-0.08rem) scaleY(1.02);
+    }
   }
 
   .tutorial-navigation {
@@ -1482,8 +2074,14 @@
   }
 
   @keyframes tutorial-image-fade-in {
-    from { opacity: 0; transform: translateY(0.35rem); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+      opacity: 0;
+      transform: translateY(0.35rem);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 
   .visualization-heading {
@@ -1526,14 +2124,3 @@
     }
   }
 </style>
-
-
-
-
-
-
-
-
-
-
-
