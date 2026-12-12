@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   import * as d3 from "d3";
   import { onMount } from "svelte";
   import { asset } from "$app/paths";
@@ -15,6 +15,18 @@
   import DeveloperSuccess from "$lib/CarlVis/DeveloperSuccess.svelte";
   import Glyphs from "$lib/EricVis/Glyphs.svelte";
   import type { SteamGame } from "../types";
+  const ankylosaurusSprite = asset("/dino_pngs/ankylosaurus/ankylosaurus_green.png");
+  const brachiosaurusSprite = asset("/dino_pngs/brachiosaurus/brachiosaurus_orange.png");
+  const desertTileset = asset("/dino_pngs/desert/desert_tileset.png");
+  const skyBackground = asset("/dino_pngs/sky/Clouds 1/1.png");
+  const parasaurolophusSprite = asset("/dino_pngs/parasaurolophus/parasaurolophus_green.png");
+  const raptorSprite = asset("/dino_pngs/raptor/raptor_orange.png");
+  const spinosaurusSprite = asset("/dino_pngs/spinosaurus/spinosaurus_blue.png");
+  const stegosaurusSprite = asset("/dino_pngs/stegosaurus/stegosaurus_blue.png");
+  const trexSprite = asset("/dino_pngs/trex/trex_green.png");
+  const quizSprite = asset("/dino_pngs/trex/trex_blue.png");
+  const triceratopsSprite = asset("/dino_pngs/triceratops/triceratops_orange.png");
+
 
   let games: SteamGame[] = $state.raw([]);
   let loading = $state(true);
@@ -52,6 +64,8 @@
   let explorationGame = $state<SteamGame | null>(null);
   let explorationSearchError = $state("");
   let explorationSearchNotice = $state("");
+  let playerIsWalking = $state(false);
+  let playerFacingLeft = $state(false);
 
   const quizQuestions = [
     {
@@ -92,6 +106,15 @@
 
   const baseNpcPositions = [440, 860, 1280, 1700, 2120, 2540, 2960];
   const baseQuizPosition = 3340;
+  const npcSprites = [
+    { src: brachiosaurusSprite, name: "Brachiosaurus" },
+    { src: ankylosaurusSprite, name: "Ankylosaurus" },
+    { src: stegosaurusSprite, name: "Stegosaurus" },
+    { src: triceratopsSprite, name: "Triceratops" },
+    { src: parasaurolophusSprite, name: "Parasaurolophus" },
+    { src: spinosaurusSprite, name: "Spinosaurus" },
+    { src: raptorSprite, name: "Raptor" },
+  ];
   const introSpeechBubble =
     "I just found out that both Undertale and Fallout New Vegas have similar sales estimes, but their budgets were so different (50k vs 8m). How do indie games compete with so many less resources? I must consult the village elders!";
   const introGameImages = [
@@ -177,6 +200,7 @@
   ];
   const PLAYER_SPEED = 240;
   const WORLD_TRACK_WIDTH = 7000;
+  const groundTileCount = Math.ceil(WORLD_TRACK_WIDTH / 48) + 1;
   const WORLD_MAX_POSITION = 3480;
   const COLLISION_DISTANCE = 52;
   const npcPositions = $derived(
@@ -345,6 +369,7 @@
       if (animationFrame !== null) cancelAnimationFrame(animationFrame);
       animationFrame = null;
       previousTimestamp = null;
+      playerIsWalking = false;
     };
 
     const movePlayer = (timestamp: number) => {
@@ -513,6 +538,8 @@
       event.preventDefault();
       heldKeys.delete(key === "a" ? "d" : "a");
       heldKeys.add(key);
+      playerFacingLeft = key === "a";
+      playerIsWalking = true;
       startMovement();
     };
 
@@ -621,7 +648,7 @@
   class:screen-blurring-revealing={transitionPhase === "revealing"}
 >
   {#if activeVisualization === null && !explorationComplete && !activeQuiz}
-    <header class="page-header">
+    <header class="page-header" style={`background-image: url("${skyBackground}")`}>
       <p class="keyboard-hint">
         <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
         <kbd>Space</kbd> return
@@ -811,16 +838,30 @@
       aria-label="Character world"
     >
       <div class="world-track">
-        <div class="world-instructions">
-          Talk to every NPC, then reach the square and press <kbd>E</kbd> to take
-          the quiz.
+        <div
+          class="sky-background"
+          style={`background-image: url("${skyBackground}")`}
+          aria-hidden="true"
+        ></div>
+        <div class="ground" aria-hidden="true">
+          {#each Array(6) as _, layerIndex}
+            <div class="ground-layer" style={`top: ${layerIndex * 3}rem`}>
+              {#each Array(groundTileCount) as _}
+                <span class="ground-tile-frame">
+                  <img src={desertTileset} alt="" />
+                </span>
+              {/each}
+            </div>
+          {/each}
         </div>
-        <div class="ground"></div>
         <div
           class="player"
+          class:is-walking={playerIsWalking}
+          class:faces-left={playerFacingLeft}
           style={`left: ${playerPosition}px`}
           aria-label="Player character"
         >
+          <img class="dino-sprite" src={trexSprite} alt="Green T-rex player character" />
           {#if showIntro}
             <div class="npc-prompt player-prompt" aria-live="polite">
               <span>{introSpeechBubble}</span>
@@ -837,10 +878,11 @@
           <div
             class="npc"
             class:visited={visitedNpcs[index]}
+            class:faces-left={playerPosition < position}
             style={`left: ${position}px`}
             aria-label={`NPC ${index + 1}: ${visualizationTitles[index]}`}
           >
-            <span>{index + 1}</span>
+            <img class="dino-sprite" src={npcSprites[index].src} alt={`${npcSprites[index].name} NPC`} />
             {#if Math.abs(position - playerPosition) <= COLLISION_DISTANCE}
               <div
                 class="npc-prompt"
@@ -854,10 +896,12 @@
         {/each}
         <div
           class="quiz-square"
+          class:faces-left={playerPosition < quizPosition}
           style={`left: ${quizPosition}px`}
           aria-label="Final quiz"
         >
-          <span>?</span>
+          <img class="dino-sprite" src={quizSprite} alt="Blue T-rex quiz NPC" />
+          <span class="quiz-marker">?</span>
           {#if Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE}
             <div
               class="npc-prompt"
@@ -917,10 +961,15 @@
   }
 
   .page-header {
+    box-sizing: border-box;
     display: flex;
     justify-content: space-between;
     gap: 1rem;
+    height: 75px;
     padding: 1rem 1.5rem;
+    background-position: top left;
+    background-repeat: no-repeat;
+    background-size: 7000px calc(82vh + 13.5px - 3rem);
     color: #334155;
   }
 
@@ -929,7 +978,15 @@
     margin: 0;
   }
 
-  .keyboard-hint,
+  .keyboard-hint {
+    padding: 0.35rem 0.55rem;
+    border-radius: 0.35rem;
+    background: #fff;
+    box-shadow: 0 0.2rem 0.5rem #0f172a33;
+    color: #64748b;
+    font-size: 0.875rem;
+  }
+
   .visualization-heading p {
     color: #64748b;
     font-size: 0.875rem;
@@ -953,7 +1010,7 @@
     height: calc(100vh - 75px);
     overflow-x: auto;
     overflow-y: hidden;
-    background: linear-gradient(#dbeafe 0 72%, #bfdbfe 72% 100%);
+    background: #fff;
     scrollbar-width: thin;
   }
 
@@ -964,62 +1021,107 @@
     height: 100%;
   }
 
-  .world-instructions {
+  .sky-background {
     position: absolute;
-    top: clamp(1rem, 2vw, 2rem);
-    left: 50%;
-    transform: translateX(-50%);
-    color: #1e3a8a;
-    font-size: clamp(0.8rem, 1.1vw, 1.1rem);
-    font-weight: 600;
-    white-space: nowrap;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: calc(82vh - 61.5px - 3rem);
+    background-position: left -75px;
+    background-repeat: no-repeat;
+    background-size: 7000px calc(82vh + 13.5px - 3rem);
   }
+
 
   .ground {
     position: absolute;
     right: 0;
-    bottom: 18%;
+    bottom: 0;
     left: 0;
-    height: 0.35rem;
-    background: #475569;
+    height: calc(18% + 3rem);
+    overflow: visible;
+    background: #4a2c1b;
+  }
+
+  .ground-layer {
+    position: absolute;
+    right: 0;
+    left: 0;
+    display: flex;
+    height: 3rem;
+    overflow: hidden;
+  }
+
+  .ground-tile-frame {
+    display: block;
+    width: 3rem;
+    height: 3rem;
+    flex: 0 0 3rem;
+    overflow: hidden;
+  }
+
+  .ground-tile-frame img {
+    display: block;
+    width: 5rem;
+    max-width: none;
+    height: 5rem;
   }
 
   .player,
-  .npc {
+  .npc,
+  .quiz-square {
     position: absolute;
-    bottom: calc(18% + 0.35rem);
-    width: clamp(3rem, 4.167vw, 5rem);
-    height: clamp(3rem, 4.167vw, 5rem);
-    transform: translate(-50%, 50%);
-    border-radius: 50%;
+    bottom: calc(18% + 3rem);
+    width: clamp(7rem, 10vw, 9rem);
+    height: clamp(7rem, 10vw, 9rem);
+    transform: translateX(-50%);
   }
 
   .player {
     z-index: 2;
-    background: #2563eb;
-    box-shadow:
-      0 0 0 0.35rem #dbeafe,
-      0 0.35rem 0.5rem #1e3a8a66;
     will-change: left;
   }
 
   .npc {
-    display: grid;
-    place-items: center;
-    background: #f97316;
-    box-shadow:
-      0 0 0 0.35rem #ffedd5,
-      0 0.35rem 0.5rem #9a341c66;
-    color: #fff;
-    font-size: clamp(0.9rem, 1.04vw, 1.25rem);
-    font-weight: 700;
+    z-index: 1;
   }
 
-  .npc.visited {
-    background: #16a34a;
-    box-shadow:
-      0 0 0 0.35rem #dcfce7,
-      0 0.35rem 0.5rem #16653466;
+  .dino-sprite {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    --sprite-direction: 1;
+    transform-origin: 50% 100%;
+  }
+
+  .player.faces-left .dino-sprite,
+  .npc.faces-left .dino-sprite,
+  .quiz-square.faces-left .dino-sprite {
+    --sprite-direction: -1;
+  }
+
+  .player .dino-sprite {
+    animation: dino-breathe 2.2s ease-in-out infinite;
+  }
+
+  .player.is-walking .dino-sprite {
+    animation: dino-walk 300ms ease-in-out infinite;
+  }
+
+  .npc .dino-sprite,
+  .quiz-square .dino-sprite {
+    animation: dino-breathe 2.2s ease-in-out infinite;
+  }
+
+  @keyframes dino-breathe {
+    0%, 100% { transform: scaleX(var(--sprite-direction)) translateY(0) scaleY(1); }
+    50% { transform: scaleX(var(--sprite-direction)) translateY(-0.12rem) scaleY(1.025); }
+  }
+
+  @keyframes dino-walk {
+    0%, 100% { transform: scaleX(var(--sprite-direction)) translateY(0) rotate(0deg); }
+    50% { transform: scaleX(var(--sprite-direction)) translateY(-0.2rem) rotate(-1.5deg); }
   }
 
   .npc-prompt {
@@ -1086,19 +1188,25 @@
   }
 
   .quiz-square {
-    position: absolute;
-    bottom: calc(18% + 0.35rem);
     display: grid;
     place-items: center;
-    width: clamp(3.75rem, 5vw, 6rem);
-    height: clamp(3.75rem, 5vw, 6rem);
-    transform: translate(-50%, 50%);
-    border: 0.35rem solid #ede9fe;
-    border-radius: 0.75rem;
+    z-index: 1;
+  }
+
+  .quiz-marker {
+    position: absolute;
+    top: 0;
+    right: 0.2rem;
+    display: grid;
+    width: 1.6rem;
+    height: 1.6rem;
+    place-items: center;
+    border: 0.15rem solid #fff;
+    border-radius: 50%;
     background: #7c3aed;
-    box-shadow: 0 0.35rem 0.5rem #4c1d9566;
+    box-shadow: 0 0.2rem 0.35rem #4c1d9566;
     color: #fff;
-    font-size: clamp(1.25rem, 1.667vw, 2rem);
+    font-size: 1rem;
     font-weight: 700;
   }
 
@@ -1332,3 +1440,10 @@
     }
   }
 </style>
+
+
+
+
+
+
+
