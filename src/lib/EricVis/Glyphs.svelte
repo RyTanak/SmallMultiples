@@ -90,7 +90,7 @@
   });
   const explorationGlyph = $derived.by(() => {
     if (!explorationGame || !eligibleMetrics(explorationGame)) return null;
-    const company = normalizedCompany(explorationGame.developer) ?? ALL_COMPANIES[0];
+    const company = normalizedCompany(explorationGame.developer) ?? (explorationGame.developer.trim() || 'Unknown developer');
     return {
       key: `exploration|${explorationGame.app_id}`,
       company,
@@ -288,18 +288,8 @@
       {#if explorationGame}
         {@const glyph = explorationGlyph}
         {#if glyph}
-          {@const pixels = starPixelsFor(glyph, 80)}{@const borderPixels = starBorderPixelsFor(pixels)}
           <div class='exploration-glyph-panel'>
-            <h3>{glyph.game.name}</h3>
-            <svg viewBox='-110 -110 220 220' role='img' aria-label={`Glyph metrics for ${glyph.game.name}`}>
-              {#if pixels.length >= 3}
-                {#each borderPixels as pixel}<rect class='glyph-border-pixel exploration-glyph-border' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}
-                {#each pixels as pixel}<rect class='glyph-pixel exploration-glyph-pixel' x={pixel.x} y={pixel.y} width={pixel.size + 0.2} height={pixel.size + 0.2} />{/each}
-                {#each starEyesFor(80) as eye}<rect class='star-eye-border' x={eye.x - eye.border} y={eye.y - eye.border} width={eye.width + eye.border * 2} height={eye.height + eye.border * 2} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} /><rect class='star-eye' x={eye.x} y={eye.y} width={eye.width} height={eye.height} transform={`rotate(${eye.angle} ${eye.x + eye.width / 2} ${eye.y + eye.height / 2})`} />{/each}
-              {/if}
-              {#each METRICS as metric, metricIndex}{@const radius = radiusFor(glyph, metric.key, 80, minimumRadiusFor(80))}{#if radius !== null}{@const angle = (-90 + metricIndex * 72) * Math.PI / 180}<circle class='vertex exploration-glyph-vertex' cx={Math.cos(angle) * radius} cy={Math.sin(angle) * radius} r='2.5' />{/if}{/each}
-            </svg>
-            <p>{glyph.company} · {formatDate(glyph.game)}</p>
+            {@render gameDetail(glyph, true)}
           </div>
         {/if}
       {:else}
@@ -351,7 +341,7 @@
           </svg>
         {/if}
         <h4>{game.name}</h4>
-        <p class='detail-meta'>{glyph.company} ({glyph.group ?? 'Unclassified'}) · Released {formatDate(game)} · {formatNumber(totalReviews(game), 0)} total reviews</p>
+        <p class='detail-meta'>{glyph.company}{glyph.group ? ` (${glyph.group})` : ''} · Released {formatDate(game)} · {formatNumber(totalReviews(game), 0)} total reviews</p>
         <span>Playtime Skew: {metricDisplay(glyph.metrics.playtimeSkew, 'playtimeSkew')} ({formatNumber(game.avg_playtime_forever / 60, 2)} hours average / {formatNumber(game.median_playtime / 60, 2)} hours median)</span>
         <span>User-critic Disconnect: {metricDisplay(glyph.metrics.criticDisconnect, 'criticDisconnect')} ({game.metacritic_score === null ? 'N/A' : formatNumber(game.metacritic_score, 0) + ' metacritic'} · {formatNumber(game.positive_reviews, 0)} positive / {formatNumber(game.negative_reviews, 0)} negative reviews)</span>
         <span>Hours-per-Dollar Value: {formatHoursPerDollar(game)} ({formatNumber(game.median_playtime / 60, 2)} hours median / {basePriceFor(game) === null ? 'N/A' : '$' + formatNumber(basePriceFor(game), 2) + ' base price'})</span>
@@ -384,7 +374,7 @@
 <style>
   .glyphs{min-width:0}.subtitle,.details p,.legend,.selection-status{color:#64748b;font-size:.82rem}svg{display:block;max-width:100%;height:auto;overflow:visible}.axis-label,.group-label{fill:#475569;font-size:11px;font-weight:600}.tick-label,.company-label{fill:#64748b;font-size:10px}.company-label{font-weight:600}.company-label.aaa,.aaa-group{fill:#075985}.company-label.indie,.indie-group{fill:#9a3412}.column-guide,.row-guide{stroke:#e2e8f0;stroke-width:1}.group-divider{stroke:#64748b;stroke-width:2}.glyph-border-pixel{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.glyph-pixel{fill-opacity:.72;shape-rendering:crispEdges;transition:opacity 420ms ease,fill 420ms ease}.glyph-pixel.aaa{fill:#0284c7}.glyph-pixel.indie{fill:#ea580c}.star-eye-border{fill:#94a3b8;shape-rendering:crispEdges;pointer-events:none}.star-eye{fill:#0f172a;shape-rendering:crispEdges;pointer-events:none}.vertex{fill:#fff;stroke:#1e293b;stroke-width:1;pointer-events:none}.hit-target{fill:transparent;cursor:pointer;outline:none}.hit-target.disabled{cursor:default;pointer-events:none}g.active .glyph-pixel{fill-opacity:.95}g.active .hit-target:focus{stroke:#0f172a;stroke-width:2;stroke-dasharray:3 2}g.dimmed{opacity:.25}g.tutorial-dimmed{opacity:.18;filter:grayscale(1);transition:opacity 420ms ease,filter 420ms ease}
   .legend{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:.45rem}.legend-item{display:inline-flex;align-items:center;gap:.3rem}.swatch{width:.75rem;height:.75rem;border:1px solid #1e293b;display:inline-block}.swatch.aaa{background:#0284c7}.swatch.indie{background:#ea580c}.visual-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,18rem);gap:1rem;align-items:start}.chart-panel{min-width:0;overflow:visible}.chart-panel svg{width:100%;max-width:100%;height:auto}.reference-panel{min-width:0;padding:.65rem;border:1px solid #e2e8f0;background:#fff}.reference-trigger{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left}.reference-trigger:focus-visible{outline:2px solid #0f172a;outline-offset:3px}.reference-heading{display:block;margin-bottom:.3rem;color:#0f172a;font-size:.9rem;font-weight:700}.reference-trigger svg{display:block;width:100%;height:auto}.reference-border-pixel{fill:#0f172a;shape-rendering:crispEdges}.reference-pixel{fill:#dbeafe;shape-rendering:crispEdges}.reference-point{fill:#0284c7;stroke:#fff;stroke-width:2}.reference-eye-border{fill:#94a3b8;shape-rendering:crispEdges}.reference-eye{fill:#0f172a;shape-rendering:crispEdges}.reference-label{fill:#475569;font-size:10px}.reference-hint{display:block;margin-top:.25rem;color:#64748b;font-size:.75rem}.formula-window{margin-top:.55rem;padding:.5rem;border-top:1px solid #e2e8f0;color:#475569;font-size:.72rem}.formula-window p{margin:.25rem 0}.formula-window strong{color:#0f172a}
-  .exploration-glyph-panel{min-width:0;padding:1rem;border:1px solid #e2e8f0;background:#fff;text-align:center}.exploration-glyph-panel h3{margin:0;color:#0f172a;font-size:1rem}.exploration-glyph-panel svg{display:block;width:min(100%,18rem);height:auto;margin:1rem auto}.exploration-glyph-panel p{margin:0;color:#64748b;font-size:.8rem}
+  .exploration-glyph-panel{min-width:0;padding:1rem;border:1px solid #e2e8f0;background:#fff;text-align:center}.exploration-glyph-panel svg{display:block;width:min(100%,18rem);height:auto;margin:1rem auto}.exploration-glyph-panel p{margin:0;color:#64748b;font-size:.8rem}
   .exploration-glyph-border{fill:#166534}.exploration-glyph-pixel{fill:#22c55e;fill-opacity:1}.exploration-glyph-vertex{stroke:#166534;stroke-width:2}
   .selection-status{margin-top:.6rem}.exploration-panel{display:none;margin-top:.85rem;padding:.75rem;border:1px solid #e2e8f0;background:#f8fafc}.exploration-panel h3{margin:0;color:#0f172a}.exploration-panel p{margin:.2rem 0 .55rem;color:#64748b;font-size:.82rem}.search-label{display:block;margin-bottom:.25rem;color:#334155;font-size:.78rem;font-weight:600}.game-search{box-sizing:border-box;width:100%;padding:.5rem .6rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;font:inherit}.game-search:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.search-results{display:grid;gap:.35rem;margin-top:.5rem}.search-result{display:flex;justify-content:space-between;gap:1rem;width:100%;padding:.45rem .55rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;text-align:left;cursor:pointer}.search-result:hover,.search-result:focus-visible{border-color:#475569;background:#f1f5f9}.search-result small{color:#64748b}.search-empty{margin:0!important}.details{margin-top:.75rem;padding:.65rem .8rem;border-left:3px solid #94a3b8;background:#f8fafc;min-height:4rem}.details h3{margin:0;color:#0f172a}.details p{margin:.2rem 0 .55rem}.details-heading-row{display:flex;justify-content:space-between;gap:1rem;align-items:start}.clear-button{flex:none;padding:.35rem .55rem;border:1px solid #94a3b8;background:#fff;color:#334155;cursor:pointer}.clear-button:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.game-detail{display:grid;gap:.12rem;padding:.5rem;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:.78rem}.game-detail h4{margin:0 0 .15rem;color:#0f172a;font-size:.88rem}.detail-meta{color:#64748b}.detail-glyph{width:210px;height:210px;margin:0 auto .25rem}.empty-state{padding:1rem;background:#f8fafc;color:#64748b}@media(max-width:760px){.visual-row{grid-template-columns:1fr}.reference-panel{max-width:22rem}.comparison-grid{grid-template-columns:1fr}.details-heading-row{flex-direction:column}}
   .chart-panel {

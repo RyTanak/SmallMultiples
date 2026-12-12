@@ -31,4 +31,14 @@ The underground dirt contains 4-7 randomized copies of each fossil asset: amber 
 
 Visualization entry now uses a fast falling-page animation with three diminishing rebounds. After a 1.5-second pause, a half-size NPC and player jump into the lower-left corner, facing one another; the NPC settles first, then the player. Visualization dialogue appears only after both characters settle, with its white, gray-bordered, black-shadowed triangular tail extending farther left from the textbox. The tail uses a thicker dark-gray outer triangle and an oversized white inner triangle so the right-side connection remains flush and free of gray border or shadow. On exit, the player and NPC jump and fall out without fading, while the visualization content fades independently from the characters before the visualization pulls upward and returns control to the hub world.
 
+The scatter and heatmap visualizations do not show a separate exit button. Only the first dialogue box in a visualization includes the “Press Space to continue” instruction; later dialogue remains uncluttered. Every dialogue sequence ends with a return instruction such as, “Once you're done looking, press Space to return,” with `Space` rendered as a keyboard key. The first Space after that final textbox dismisses it, and the second Space starts the standard visualization exit transition.
+
 The quiz uses the same falling-screen, staged lower-left character entrance, character-safe screen fade, and pull-away exit timing as visualizations, but does not display an in-quiz dialogue textbox. The overworld quiz prompt reads, “You have learned a lot on your journey. How about we put that knowledge to the test!” followed by an `E` keyboard key prompt. The final Glyphs dialogue renders `Space` as a keyboard key.
+
+Entering the Exploration screen uses the visualization falling-screen transition with only the player character jumping in. Exiting uses the same screen fade and pull-away transition with only the player jumping out. Exploration UI accents use a light orange palette instead of purple. Its selected Glyph now displays the full metric detail set used by Glyph selections: all five metrics, raw inputs, company, group, release date, and total reviews.
+
+The Indie studios and repeat success visualization uses the same light orange accent family as Exploration for its indie cohort, headings, threshold controls, slider, and supporting panels. The quiz NPC's question-mark marker uses the same orange accent with a darker orange shadow.
+
+The four Games per studio cohort labels are wrapped across two lines with extra spacing before their studio counts, preventing the long indie and successful non-indie labels from overlapping.
+
+The quiz screen uses the same light orange accent as Exploration for its kicker, selected answer state, and submit button.

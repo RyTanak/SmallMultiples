@@ -13,10 +13,9 @@
     tutorialInset?: number;
     navigationReady?: boolean;
     onTutorialAction?: (action: NonNullable<HeatmapTutorialStep['action']>) => void;
-    onexit?: () => void;
     explorationGame?: SteamGame | null;
   };
-  let { games, width = 620, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, onexit, explorationGame = null }: Props = $props();
+  let { games, width = 620, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, explorationGame = null }: Props = $props();
   type Metric = 'reviews' | 'sales';
   let metric = $state<Metric>('reviews');
   let requestedMetric = $state<Metric>('reviews');
@@ -434,19 +433,11 @@
       </div>
     </aside>
   {/if}
-  {#if onexit}
-    <div class="exit-controls">
-      <button type="button" onclick={onexit}>Exit visualization</button>
-    </div>
-  {/if}
   <!-- <p class="description">Indie status follows the Indie genre. Games can appear in multiple genre rows. Prices use the undiscounted USD price; $20 belongs to the highest range.</p> -->
 </section>
 
 <style>
   .genre-price { min-width: 0; container-type: inline-size; --featured-accent: #7e22ce; --featured-tint: #faf5ff; }
-  .exit-controls { display: flex; justify-content: center; margin: 32px 0 16px; }
-  .exit-controls button { padding: 10px 20px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
-  .exit-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
   .chart-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }
   h2 { margin: 0 0 1rem; }
   .control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }

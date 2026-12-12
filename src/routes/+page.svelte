@@ -70,10 +70,15 @@
     | "quiz-arriving"
     | "quiz-exiting"
     | "quiz-pulling"
+    | "exploration-dropping"
+    | "exploration-arriving"
+    | "exploration-exiting"
+    | "exploration-pulling"
   >("idle");
   let activeVisualization = $state<number | null>(null);
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
+  let visualizationDialogueVisible = $state(true);
   let visualizationMessageIndex = $state(0);
   let chartPhase = $state<"tutorial" | "analysis" | "exploration">("tutorial");
   const chartGuide = $derived(
@@ -408,6 +413,7 @@
     if (transitionPhase !== "idle") return;
     activeVisualization = index;
     visualizationMessageIndex = 0;
+    visualizationDialogueVisible = true;
     chartPhase = "tutorial";
     npc7TutorialFilter = "all";
     clearGlyphSelectionToken += 1;
@@ -453,6 +459,28 @@
       transitionPhase = "quiz-pulling";
       window.setTimeout(() => {
         update();
+        if (transitionPhase === "quiz-pulling") transitionPhase = "idle";
+      }, 700);
+    }, 1300);
+  };
+
+  const enterExploration = () => {
+    explorationComplete = true;
+    transitionPhase = "exploration-dropping";
+    window.setTimeout(() => {
+      transitionPhase = "exploration-arriving";
+      window.setTimeout(() => (transitionPhase = "idle"), 1100);
+    }, 1100 + 1500);
+  };
+
+  const exitExploration = () => {
+    if (transitionPhase !== "idle") return;
+    transitionPhase = "exploration-exiting";
+    window.setTimeout(() => {
+      transitionPhase = "exploration-pulling";
+      window.setTimeout(() => {
+        explorationComplete = false;
+        centerWorldOnPlayer();
         transitionPhase = "idle";
       }, 700);
     }, 1300);
@@ -707,8 +735,13 @@
           return;
         }
         if (activeVisualization !== null) {
-          if (chartPhase === "exploration") return;
           event.preventDefault();
+          if (chartPhase === "exploration") {
+            if (visualizationDialogueVisible) visualizationDialogueVisible = false;
+            else if (activeVisualization === 1 || activeVisualization === 3)
+              exitVisualization();
+            return;
+          }
           if (activeVisualization === 6) {
             if (visualizationMessageIndex < 8) {
               visualizationMessageIndex += 1;
@@ -726,7 +759,8 @@
               npc7TutorialFilter = "all";
               visualizationMessageIndex = 12;
             } else if (visualizationMessageIndex === 12) {
-              exitVisualization();
+              if (visualizationDialogueVisible) visualizationDialogueVisible = false;
+              else exitVisualization();
             }
             return;
           }
@@ -735,7 +769,8 @@
           } else if (visualizationMessageIndex < 2) {
             visualizationMessageIndex += 1;
           } else {
-            exitVisualization();
+            if (visualizationDialogueVisible) visualizationDialogueVisible = false;
+            else exitVisualization();
           }
           return;
         }
@@ -747,10 +782,7 @@
           });
         } else if (explorationComplete) {
           event.preventDefault();
-          transitionTo(() => {
-            explorationComplete = false;
-            centerWorldOnPlayer();
-          });
+          exitExploration();
         }
         return;
       }
@@ -841,7 +873,7 @@
 
     exitQuiz(() => {
       activeQuiz = false;
-      explorationComplete = true;
+      enterExploration();
     });
   };
 
@@ -942,7 +974,11 @@
           </div>
         </div>
       {/if}
-      {#if chartPhase !== "exploration" && transitionPhase === "idle"}
+      {#if
+        (chartPhase !== "exploration" || activeVisualization === 1 || activeVisualization === 3) &&
+        transitionPhase === "idle" &&
+        visualizationDialogueVisible
+      }
         <div
           class="npc-prompt visualization-speech-bubble"
           bind:this={visualizationBubble}
@@ -953,11 +989,17 @@
             >
               Analysis
             </span>{/if}
-          {#if activeVisualization === 6 && visualizationMessageIndex === 12}
+          {#if chartPhase === "exploration"}
             <span>
-              Of course, there are caveats and outliers to the patterns I have
-              mentioned. Feel free to explore those yourself and press
-              <kbd>Space</kbd> once you are ready to leave.
+              Once you're done looking, press <kbd>Space</kbd> to return.
+            </span>
+          {:else if activeVisualization === 6 && visualizationMessageIndex === 12}
+            <span>
+              Once you're done looking, press <kbd>Space</kbd> to return.
+            </span>
+          {:else if !chartGuide && visualizationMessageIndex === 2}
+            <span>
+              Once you're done looking, press <kbd>Space</kbd> to return.
             </span>
           {:else}
             <span>
@@ -969,8 +1011,8 @@
                     ])}
             </span>
           {/if}
-          {#if chartStep}
-            <span class="tutorial-navigation">
+          {#if chartPhase !== "exploration" && chartStep}
+             <span class="tutorial-navigation">
               <button
                 type="button"
                 onclick={continueChartGuide}
@@ -980,13 +1022,13 @@
               >
                 {chartAdvanceLabel}
               </button>
-              or press <kbd>Space</kbd>
+               {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
+                 Press <kbd>Space</kbd> to continue.
+               {/if}
             </span>
-          {:else if activeVisualization !== 6 || visualizationMessageIndex === 0}
+           {:else if chartPhase === "tutorial" && visualizationMessageIndex === 0}
             <span>
-              Press <kbd>Space</kbd> to {visualizationMessageIndex === 2
-                ? "exit the visualization"
-                : "continue"}.
+               Press <kbd>Space</kbd> to continue.
             </span>
           {/if}
         </div>
@@ -1008,7 +1050,6 @@
           {#if chartPhase === "exploration"}
             <p>
               Explore the {activeVisualization === 3 ? "heatmap" : "graphs"}.
-              Use the Exit visualization button below to return.
             </p>
           {/if}
         </div>
@@ -1028,7 +1069,6 @@
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           onTutorialAction={handleChartTutorialAction}
-          onexit={exitVisualization}
         />
       {:else if activeVisualization === 2}
         <PriceTrend {games} showTrendLines={visualizationMessageIndex === 1} />
@@ -1041,7 +1081,6 @@
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           onTutorialAction={handleChartTutorialAction}
-          onexit={exitVisualization}
         />
       {:else if activeVisualization === 4}
         <SplitGenreReviews {games} messageIndex={visualizationMessageIndex} />
@@ -1117,8 +1156,22 @@
   {:else if explorationComplete}
     <main
       class="visualization-view exploration-view"
+      class:visualization-dropping={transitionPhase === "exploration-dropping"}
+      class:visualization-exiting={transitionPhase === "exploration-exiting"}
+      class:visualization-pulling={transitionPhase === "exploration-pulling"}
       aria-labelledby="exploration-title"
     >
+      <div
+        class="visualization-character-stage"
+        class:characters-arriving={transitionPhase === "exploration-arriving"}
+        class:characters-settled={transitionPhase === "idle"}
+        class:characters-exiting={transitionPhase === "exploration-exiting"}
+        aria-hidden="true"
+      >
+        <div class="visualization-transition-character visualization-transition-player">
+          <img src={trexSprite} alt="" />
+        </div>
+      </div>
       <div class="visualization-heading">
         <p>Quiz complete</p>
         <h1 id="exploration-title">Exploration</h1>
@@ -1436,6 +1489,13 @@
   .visualization-view.visualization-exiting
     > :not(.visualization-character-stage),
   .visualization-view.visualization-pulling
+    > :not(.visualization-character-stage) {
+    animation: visualization-screen-fade 1.3s ease forwards;
+  }
+
+  .exploration-view.visualization-exiting
+    > :not(.visualization-character-stage),
+  .exploration-view.visualization-pulling
     > :not(.visualization-character-stage) {
     animation: visualization-screen-fade 1.3s ease forwards;
   }
@@ -1949,8 +2009,8 @@
     place-items: center;
     border: 0.15rem solid #fff;
     border-radius: 50%;
-    background: #7c3aed;
-    box-shadow: 0 0.2rem 0.35rem #4c1d9566;
+    background: #f97316;
+    box-shadow: 0 0.2rem 0.35rem #c2410c66;
     color: #fff;
     font-size: 1rem;
     font-weight: 700;
@@ -1975,7 +2035,7 @@
 
   .quiz-kicker {
     margin: 0;
-    color: #7c3aed;
+    color: #f97316;
     font-size: 0.9rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -2009,8 +2069,8 @@
   }
 
   fieldset label:has(input:checked) {
-    border-color: #7c3aed;
-    background: #f5f3ff;
+    border-color: #f97316;
+    background: #ffedd5;
   }
 
   fieldset input {
@@ -2021,7 +2081,7 @@
     padding: 0.7rem 1rem;
     border: 0;
     border-radius: 0.5rem;
-    background: #7c3aed;
+    background: #f97316;
     color: #fff;
     cursor: pointer;
     font: inherit;
@@ -2048,10 +2108,10 @@
     display: grid;
     min-height: 20rem;
     place-items: center;
-    border: 2px dashed #a78bfa;
+    border: 2px dashed #fdba74;
     border-radius: 1rem;
-    background: #f5f3ff;
-    color: #6d28d9;
+    background: #fff7ed;
+    color: #c2410c;
     font-size: 2rem;
     font-weight: 700;
   }
@@ -2082,7 +2142,7 @@
     padding: 0.7rem 1rem;
     border: 0;
     border-radius: 0.4rem;
-    background: #7c3aed;
+    background: #f97316;
     color: #fff;
     font: inherit;
     font-weight: 700;
@@ -2116,9 +2176,9 @@
     font-size: 0.82rem;
   }
   .exploration-tabs button.active-exploration-tab {
-    border-color: #7c3aed;
-    background: #ede9fe;
-    color: #5b21b6;
+    border-color: #f97316;
+    background: #ffedd5;
+    color: #c2410c;
     font-weight: 700;
   }
   .exploration-game-summary {
@@ -2128,8 +2188,8 @@
     margin: 0 auto 1rem;
     padding: 0.6rem 0.8rem;
     width: min(100%, 70rem);
-    border-left: 3px solid #7c3aed;
-    background: #f5f3ff;
+    border-left: 3px solid #f97316;
+    background: #fff7ed;
   }
   .exploration-game-summary img {
     width: 7rem;

@@ -13,12 +13,11 @@
     tutorialInset?: number;
     navigationReady?: boolean;
     onTutorialAction?: (action: NonNullable<ScatterTutorialStep['action']>) => void;
-    onexit?: () => void;
     explorationGame?: SteamGame | null;
   };
   type SelectedPoint = { game: SteamGame; chart: 'reviews' | 'sentiment' | 'playtime' };
 
-  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, onexit, explorationGame = null }: Props = $props();
+  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, explorationGame = null }: Props = $props();
   let plotControls = $state<HTMLDivElement>();
   let reviewsSection = $state<HTMLElement>();
   let playtimeSection = $state<HTMLElement>();
@@ -883,17 +882,9 @@
       </div>
     </div>
   {/if}
-  {#if onexit}
-    <div class="exit-controls">
-      <button type="button" onclick={onexit}>Exit visualization</button>
-    </div>
-  {/if}
 </section>
 
 <style>
-  .exit-controls { display: flex; justify-content: center; margin: 32px 0 16px; }
-  .exit-controls button { padding: 10px 20px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
-  .exit-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
   .plot-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
   .plot-controls button { padding: 6px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
   .plot-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
