@@ -21,12 +21,24 @@
   const brachiosaurusSprite = asset(
     "/dino_pngs/brachiosaurus/brachiosaurus_orange.png",
   );
+  const desertPropsSprite = asset("/dino_pngs/desert/desert_props.png");
   const desertTileset = asset("/dino_pngs/desert/desert_tileset.png");
+  const fernSprite = asset("/dino_pngs/nature/fern.png");
+  const amberMosquitoSprite = asset(
+    "/dino_pngs/fossils/amber_mosquito.png",
+  );
+  const ammoniteSprite = asset("/dino_pngs/fossils/ammonite.png");
+  const boneSprite = asset("/dino_pngs/fossils/bone.png");
+  const ribcageSprite = asset("/dino_pngs/fossils/ribcage.png");
+  const toothSprite = asset("/dino_pngs/fossils/tooth.png");
+  const trexSkullSprite = asset("/dino_pngs/fossils/trex_skull.png");
+  const palmTreeSprite = asset("/dino_pngs/nature/palm_tree.png");
   const skyBackground = asset("/dino_pngs/sky/Clouds 1/1.png");
   const parasaurolophusSprite = asset(
     "/dino_pngs/parasaurolophus/parasaurolophus_green.png",
   );
   const raptorSprite = asset("/dino_pngs/raptor/raptor_orange.png");
+  const sunSprite = asset("/dino_pngs/sky/sun_sunglasses.png");
   const spinosaurusSprite = asset(
     "/dino_pngs/spinosaurus/spinosaurus_blue.png",
   );
@@ -270,6 +282,95 @@
   const WORLD_TRACK_WIDTH = 7000;
   const groundTileCount = Math.ceil(WORLD_TRACK_WIDTH / 48) + 1;
   const WORLD_MAX_POSITION = 3480;
+  const desertPropSourceRects = [
+    { x: 3, y: 4, width: 24, height: 28 },
+    { x: 36, y: 0, width: 24, height: 32 },
+    { x: 69, y: 15, width: 23, height: 17 },
+    { x: 3, y: 39, width: 24, height: 9 },
+    { x: 40, y: 42, width: 18, height: 6 },
+    { x: 64, y: 37, width: 16, height: 11 },
+    { x: 96, y: 36, width: 16, height: 12 },
+  ] as const;
+  const seededRandom = (seed: number) => {
+    const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+    return value - Math.floor(value);
+  };
+  const desertProps = desertPropSourceRects.flatMap((sprite, spriteIndex) => {
+    const count = 6 + Math.floor(seededRandom(spriteIndex + 1) * 5);
+
+    return Array.from({ length: count }, (_, instanceIndex) => {
+      const seed = spriteIndex * 100 + instanceIndex + 1;
+      const scale = 3.1 + seededRandom(seed + 11) * 1.6;
+
+      return {
+        ...sprite,
+        left: 120 + seededRandom(seed + 23) * (WORLD_TRACK_WIDTH - 240),
+        renderWidth: sprite.width * scale,
+        renderHeight: sprite.height * scale,
+        sheetWidth: 115 * scale,
+        sheetHeight: 48 * scale,
+        sheetLeft: -sprite.x * scale,
+        sheetTop: -sprite.y * scale,
+      };
+    });
+  });
+  const naturePropSources = [
+    { src: palmTreeSprite, name: "palm tree" },
+    { src: fernSprite, name: "fern" },
+  ] as const;
+  const natureProps = naturePropSources.flatMap((sprite, spriteIndex) => {
+    const count = 6 + Math.floor(seededRandom(100 + spriteIndex) * 5);
+
+    return Array.from({ length: count }, (_, instanceIndex) => {
+      const seed = 1000 + spriteIndex * 100 + instanceIndex + 1;
+      const scaleOptions =
+        sprite.name === "fern" ? [0.5, 0.6, 0.7] : [1.3, 1.4, 1.5];
+      const scale =
+        scaleOptions[Math.floor(seededRandom(seed + 11) * scaleOptions.length)];
+
+      return {
+        ...sprite,
+        left: 120 + seededRandom(seed + 23) * (WORLD_TRACK_WIDTH - 240),
+        scale,
+      };
+    });
+  });
+  const fossilProps = Array.from({ length: 4 }, (_, instanceIndex) => {
+    const seed = 2000 + instanceIndex + 1;
+
+    return {
+      left: 120 + seededRandom(seed + 23) * (WORLD_TRACK_WIDTH - 240),
+      scale:
+        [0.325, 0.375, 0.425][Math.floor(seededRandom(seed + 11) * 3)],
+      flipped: instanceIndex < 2,
+    };
+  });
+  const undergroundFossilSources = [
+    { src: amberMosquitoSprite, name: "amber mosquito" },
+    { src: ammoniteSprite, name: "ammonite" },
+    { src: boneSprite, name: "bone" },
+    { src: ribcageSprite, name: "ribcage" },
+    { src: toothSprite, name: "tooth" },
+  ] as const;
+  const undergroundFossils = undergroundFossilSources.flatMap(
+    (fossil, fossilIndex) => {
+      const count = 4 + Math.floor(seededRandom(3000 + fossilIndex) * 4);
+
+      return Array.from({ length: count }, (_, instanceIndex) => {
+        const seed = 4000 + fossilIndex * 100 + instanceIndex + 1;
+
+        return {
+          ...fossil,
+          left: 120 + seededRandom(seed + 23) * (WORLD_TRACK_WIDTH - 240),
+          top: 20 + seededRandom(seed + 31) * 62,
+          scale:
+            (0.45 + seededRandom(seed + 11) * 0.4) *
+            (fossil.name === "tooth" ? 0.1 : 1),
+          rotation: seededRandom(seed + 41) * 360,
+        };
+      });
+    },
+  );
   const COLLISION_DISTANCE = 52;
   const npcPositions = $derived(
     baseNpcPositions.map((position) => position + worldOffset),
@@ -1102,6 +1203,7 @@
       bind:this={worldContainer}
       aria-label="Character world"
     >
+      <img class="sun-decoration" src={sunSprite} alt="" aria-hidden="true" />
       <div class="world-track">
         <div
           class="sky-background"
@@ -1109,13 +1211,57 @@
           aria-hidden="true"
         ></div>
         <div class="ground" aria-hidden="true">
-          {#each Array(6) as _, layerIndex}
+          {#each Array(4) as _, layerIndex}
             <div class="ground-layer" style={`top: ${layerIndex * 3}rem`}>
               {#each Array(groundTileCount) as _}
                 <span class="ground-tile-frame">
                   <img src={desertTileset} alt="" />
                 </span>
               {/each}
+            </div>
+          {/each}
+          <div class="ground-gradient" aria-hidden="true"></div>
+          <div class="underground-fossils">
+            {#each undergroundFossils as fossil}
+              <div
+                class="underground-fossil"
+                style={`left: ${fossil.left}px; top: max(3rem, calc(${fossil.top}% - 6rem)); --underground-scale: ${fossil.scale}; --underground-rotation: ${fossil.rotation}deg`}
+              >
+                <img src={fossil.src} alt="" />
+              </div>
+            {/each}
+          </div>
+        </div>
+        <div class="desert-props" aria-hidden="true">
+          {#each desertProps as prop}
+            <div
+              class="desert-prop"
+              style={`left: ${prop.left}px; --prop-width: ${prop.renderWidth}px; --prop-height: ${prop.renderHeight}px; --sheet-width: ${prop.sheetWidth}px; --sheet-height: ${prop.sheetHeight}px; --sheet-left: ${prop.sheetLeft}px; --sheet-top: ${prop.sheetTop}px`}
+            >
+              <div class="desert-prop-sprite">
+                <img src={desertPropsSprite} alt="" />
+              </div>
+            </div>
+          {/each}
+        </div>
+        <div class="nature-props" aria-hidden="true">
+          {#each natureProps as prop}
+            <div
+              class="nature-prop"
+              style={`left: ${prop.left}px; --nature-scale: ${prop.scale}`}
+            >
+              <img src={prop.src} alt="" />
+            </div>
+          {/each}
+        </div>
+        <div class="fossil-props" aria-hidden="true">
+          {#each fossilProps as prop}
+            <div
+              class="fossil-prop"
+              class:faces-left={prop.flipped}
+              style={`left: ${prop.left}px; --fossil-scale: ${prop.scale}`}
+            >
+              <img src={trexSkullSprite} alt="" />
             </div>
           {/each}
         </div>
@@ -1422,6 +1568,18 @@
     scrollbar-width: thin;
   }
 
+  .sun-decoration {
+    position: fixed;
+    top: calc(75px + 0.35rem);
+    right: 1.5rem;
+    z-index: 3;
+    width: clamp(5rem, 9vw, 8rem);
+    height: auto;
+    opacity: 0.85;
+    pointer-events: none;
+    image-rendering: pixelated;
+  }
+
   .world-track {
     position: relative;
     width: 7000px;
@@ -1459,6 +1617,48 @@
     overflow: hidden;
   }
 
+  .underground-fossils {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .ground-gradient {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 2;
+    height: 12rem;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0%,
+      rgba(0, 0, 0, 0.6) 25%,
+      rgba(0, 0, 0, 0.8) 50%,
+      rgba(0, 0, 0, 1) 75%,
+      rgba(0, 0, 0, 1) 100%
+    );
+  }
+
+  .underground-fossil {
+    position: absolute;
+    width: 8rem;
+    height: 8rem;
+    transform: translateX(-50%) rotate(var(--underground-rotation))
+      scale(var(--underground-scale));
+    transform-origin: 50% 50%;
+  }
+
+  .underground-fossil img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+
   .ground-tile-frame {
     display: block;
     width: 3rem;
@@ -1472,6 +1672,94 @@
     width: 5rem;
     max-width: none;
     height: 5rem;
+  }
+
+  .desert-props {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .desert-prop {
+    position: absolute;
+    bottom: calc(18% + 3rem);
+    width: var(--prop-width);
+    height: var(--prop-height);
+  }
+
+  .desert-prop-sprite {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .desert-prop-sprite img {
+    position: absolute;
+    top: var(--sheet-top);
+    left: var(--sheet-left);
+    width: var(--sheet-width);
+    max-width: none;
+    height: var(--sheet-height);
+    image-rendering: pixelated;
+  }
+
+  .nature-props {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .nature-prop {
+    position: absolute;
+    bottom: calc(18% + 3rem);
+    width: 8rem;
+    height: 8rem;
+    transform: translateX(-50%) scale(var(--nature-scale));
+    transform-origin: 50% 100%;
+  }
+
+  .nature-prop img {
+    position: relative;
+    top: 0.25rem;
+    display: block;
+    width: 100%;
+    height: 100%;
+    opacity: 0.8;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+
+  .fossil-props {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .fossil-prop {
+    position: absolute;
+    bottom: calc(18% + 3rem);
+    width: 8rem;
+    height: 8rem;
+    transform: translateX(-50%) scale(var(--fossil-scale));
+    transform-origin: 50% 100%;
+  }
+
+  .fossil-prop img {
+    position: relative;
+    top: 29px;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+
+  .fossil-prop.faces-left img {
+    transform: scaleX(-1);
   }
 
   .player,
