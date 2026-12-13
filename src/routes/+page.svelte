@@ -1046,8 +1046,8 @@
                 >
                   {chartAdvanceLabel}
                 </button>
-                {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
-                  Press <kbd>Space</kbd> to continue.
+               {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
+                  or Press <kbd>Space</kbd> to Continue
                 {/if}
               </span>
             {:else if chartPhase === "tutorial" && visualizationMessageIndex === 0}
