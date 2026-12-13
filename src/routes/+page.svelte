@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   import * as d3 from "d3";
   import { onMount } from "svelte";
   import { asset } from "$app/paths";
@@ -14,6 +14,7 @@
   import PriceTrend from "$lib/CarlVis/PriceTrend.svelte";
   import DeveloperSuccess from "$lib/CarlVis/DeveloperSuccess.svelte";
   import Glyphs from "$lib/EricVis/Glyphs.svelte";
+  import QuizMatching, { type QuizQuestion } from "$lib/QuizMatching.svelte";
   import type { SteamGame } from "../types";
   const ankylosaurusSprite = asset(
     "/dino_pngs/ankylosaurus/ankylosaurus_green.png",
@@ -109,9 +110,9 @@
   let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
   let explorationComplete = $state(false);
-  let quizQuestionIndex = $state(0);
-  let quizAnswer = $state("");
-  let quizSubmitted = $state(false);
+  let quizPerfect = $state(false);
+  let quizCompleted = $state(false);
+  let quizResumePrompt = $state(false);
   let visitedNpcs = $state<boolean[]>([]);
   let interactedNpcs = $state<boolean[]>([]);
   let explorationVisualization = $state(0);
@@ -122,46 +123,41 @@
   let playerIsWalking = $state(false);
   let playerFacingLeft = $state(false);
 
-  const quizQuestions = [
+  const quizQuestions: QuizQuestion[] = [
     {
-      title: "Value Comparison",
-      question:
-        "How does the Value (playtime per dollar) of indie games compare to AAA games?",
-      options: {
-        A: "Indie games provide much higher Value than AAA games",
-        B: "AAA games provide much higher Value than indie games",
-        C: "Indie and AAA games provide a similar amount of Value",
-        D: "There is not enough evidence to point to one or the other",
-      },
-      correctAnswer: "C",
+      id: "value-comparison",
+      question: "How does the Value (playtime per dollar) of indie games compare to AAA games?",
+      correctAnswerId: "value-similar",
+      options: [
+        { id: "value-higher-indie", label: "Indie games provide much higher Value than AAA games" },
+        { id: "value-similar", label: "Indie and AAA games provide a similar amount of Value" },
+        { id: "value-higher-aaa", label: "AAA games provide much higher Value than indie games" },
+        { id: "value-unclear", label: "There is not enough evidence to point to one or the other" },
+      ],
     },
     {
-      title: "Indie Game Ownership",
-      question:
-        "In most indie genres shown in the heatmap, which price range accounts for the largest share of estimated owners?",
-      options: {
-        A: "Free games",
-        B: "Paid games under $20",
-        C: "Games priced at $20 or more",
-        D: "All three price ranges have the same share",
-      },
-      correctAnswer: "B",
+      id: "indie-ownership",
+      question: "In most indie genres shown in the heatmap, which price range accounts for the largest share of estimated owners?",
+      correctAnswerId: "owners-under-20",
+      options: [
+        { id: "owners-under-20", label: "Paid games under $20" },
+        { id: "owners-free", label: "Free games" },
+        { id: "owners-over-20", label: "Games priced at $20 or more" },
+        { id: "owners-equal", label: "All three price ranges have the same share" },
+      ],
     },
     {
-      title: "Positive Reviews",
-      question:
-        "What can we say about the share of positive reviews for indie and non-indie games?",
-      options: {
-        A: "Both groups include games with high percentages of positive reviews.",
-        B: "High percentages of positive reviews are mostly limited to indie games.",
-        C: "High percentages of positive reviews are mostly limited to non-indie games.",
-        D: "Games within each group receive nearly identical percentages of positive reviews.",
-      },
-      correctAnswer: "A",
+      id: "positive-reviews",
+      question: "What can we say about the share of positive reviews for indie and non-indie games?",
+      correctAnswerId: "reviews-both-high",
+      options: [
+        { id: "reviews-both-high", label: "Both groups include games with high percentages of positive reviews." },
+        { id: "reviews-indie", label: "High percentages of positive reviews are mostly limited to indie games." },
+        { id: "reviews-non-indie", label: "High percentages of positive reviews are mostly limited to non-indie games." },
+        { id: "reviews-identical", label: "Games within each group receive nearly identical percentages of positive reviews." },
+      ],
     },
   ];
-  const quizQuestion = $derived(quizQuestions[quizQuestionIndex]);
-
   const baseNpcPositions = [440, 860, 1280, 1700, 2120, 2540, 2960];
   const baseQuizPosition = 3340;
   const npcSprites = [
@@ -460,9 +456,8 @@
 
   const enterQuiz = () => {
     if (transitionPhase !== "idle") return;
-    quizQuestionIndex = 0;
-    quizAnswer = "";
-    quizSubmitted = false;
+    quizPerfect = false;
+    quizResumePrompt = quizCompleted;
     activeQuiz = true;
     transitionPhase = "quiz-dropping";
     window.setTimeout(() => {
@@ -484,6 +479,7 @@
   };
 
   const enterExploration = () => {
+    quizCompleted = true;
     explorationComplete = true;
     transitionPhase = "exploration-dropping";
     window.setTimeout(() => {
@@ -503,6 +499,20 @@
         transitionPhase = "idle";
       }, 700);
     }, 1300);
+  };
+
+  const retakeQuiz = () => {
+    quizResumePrompt = false;
+    quizPerfect = false;
+  };
+
+  const continueToExploration = () => {
+    if (transitionPhase !== "idle") return;
+    exitQuiz(() => {
+      activeQuiz = false;
+      quizPerfect = true;
+      enterExploration();
+    });
   };
 
   const continueChartGuide = () => {
@@ -806,7 +816,8 @@
           event.preventDefault();
           exitQuiz(() => {
             activeQuiz = false;
-            centerWorldOnPlayer();
+            if (quizPerfect) enterExploration();
+            else centerWorldOnPlayer();
           });
         } else if (explorationComplete) {
           event.preventDefault();
@@ -883,25 +894,6 @@
       visualizationMessageIndex = 6;
     else if (visualizationMessageIndex === 7 && count === 0)
       visualizationMessageIndex = 8;
-  };
-
-  const submitQuiz = (event: SubmitEvent) => {
-    event.preventDefault();
-    if (!quizAnswer || transitionPhase !== "idle") return;
-    quizSubmitted = true;
-    if (quizAnswer !== quizQuestion.correctAnswer) return;
-
-    if (quizQuestionIndex < quizQuestions.length - 1) {
-      quizQuestionIndex += 1;
-      quizAnswer = "";
-      quizSubmitted = false;
-      return;
-    }
-
-    exitQuiz(() => {
-      activeQuiz = false;
-      enterExploration();
-    });
   };
 
   onMount(async () => {
@@ -1172,36 +1164,21 @@
           <img src={trexSprite} alt="" />
         </div>
       </div>
-      <div class="quiz-card">
-        <p class="quiz-kicker" aria-live="polite">
-          Final challenge Â· Question {quizQuestionIndex + 1} of {quizQuestions.length}
-        </p>
-        <h1 id="quiz-title">{quizQuestion.title}</h1>
-        <form onsubmit={submitQuiz}>
-          <fieldset>
-            <legend>{quizQuestion.question}</legend>
-            {#each Object.entries(quizQuestion.options) as [value, label] (value)}
-              <label>
-                <input
-                  type="radio"
-                  name="quiz-answer"
-                  {value}
-                  bind:group={quizAnswer}
-                />
-                {value}. {label}
-              </label>
-            {/each}
-          </fieldset>
-          <button type="submit" disabled={!quizAnswer}>Submit answer</button>
-          {#if quizSubmitted && quizAnswer !== quizQuestion.correctAnswer}
-            <p class="quiz-feedback" role="alert">
-              That answer is not correct. Try again.
-            </p>
-          {/if}
-        </form>
-        <p class="quiz-return">
-          Press <kbd>Space</kbd> to return to the character world.
-        </p>
+      <div class="quiz-card quiz-card-matching">
+        <p class="quiz-kicker" aria-live="polite">Final challenge</p>
+        <h1 id="quiz-title">Match the lessons from your journey</h1>
+        {#if quizResumePrompt}
+          <div class="quiz-resume-prompt">
+            <p>You have already completed the quiz.</p>
+            <div class="quiz-resume-actions">
+              <button type="button" onclick={retakeQuiz}>Retake quiz</button>
+              <button type="button" onclick={continueToExploration}>Continue to exploration</button>
+            </div>
+          </div>
+        {:else}
+          <p class="quiz-instructions">Match questions to answers. Pinch to select.</p>
+          <QuizMatching questions={quizQuestions} onResult={(perfect) => (quizPerfect = perfect)} />
+        {/if}
       </div>
     </main>
   {:else if explorationComplete}
@@ -2086,6 +2063,10 @@
     box-shadow: 0 1rem 2rem #0f172a1a;
   }
 
+  .quiz-card.quiz-card-matching {
+    width: min(100%, 76rem);
+  }
+
   .quiz-kicker {
     margin: 0;
     color: #f97316;
@@ -2099,41 +2080,37 @@
     color: #0f172a;
   }
 
-  fieldset {
+  .quiz-instructions {
+    margin: -0.85rem 0 0;
+    color: #475569;
+    font-size: 0.9rem;
+  }
+
+  .quiz-resume-prompt {
     display: grid;
-    gap: 0.85rem;
-    margin: 0 0 1.5rem;
-    padding: 0;
+    gap: 1rem;
+    margin-top: 1.5rem;
+    padding: 1.25rem;
+    border: 2px solid #fdba74;
+    border-radius: 0.75rem;
+    background: #fff7ed;
+    color: #7c2d12;
+  }
+
+  .quiz-resume-prompt p {
+    margin: 0;
+  }
+
+  .quiz-resume-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+  }
+
+  .quiz-resume-actions button {
+    padding: 0.7rem 0.9rem;
     border: 0;
-  }
-
-  legend {
-    margin-bottom: 0.85rem;
-    color: #334155;
-    font-weight: 700;
-  }
-
-  fieldset label {
-    padding: 0.75rem 1rem;
-    border: 1px solid #cbd5e1;
-    border-radius: 0.6rem;
-    color: #334155;
-    cursor: pointer;
-  }
-
-  fieldset label:has(input:checked) {
-    border-color: #f97316;
-    background: #ffedd5;
-  }
-
-  fieldset input {
-    margin-right: 0.6rem;
-  }
-
-  .quiz-card button {
-    padding: 0.7rem 1rem;
-    border: 0;
-    border-radius: 0.5rem;
+    border-radius: 0.45rem;
     background: #f97316;
     color: #fff;
     cursor: pointer;
@@ -2141,20 +2118,8 @@
     font-weight: 700;
   }
 
-  .quiz-card button:disabled {
-    background: #cbd5e1;
-    cursor: not-allowed;
-  }
-
-  .quiz-feedback {
-    color: #b91c1c;
-    font-weight: 600;
-  }
-
-  .quiz-return {
-    margin: 1.5rem 0 0;
-    color: #64748b;
-    font-size: 0.875rem;
+  .quiz-resume-actions button:last-child {
+    background: #c2410c;
   }
 
   .exploration-placeholder {
@@ -2559,3 +2524,7 @@
     }
   }
 </style>
+
+
+
+

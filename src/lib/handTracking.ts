@@ -1,0 +1,474 @@
+export type HandTrackingStatus =
+  | "loading"
+  | "tracking"
+  | "no-hand"
+  | "denied"
+  | "error";
+
+export type HandTrackingCallbacks = {
+  onStatus: (status: HandTrackingStatus, message: string) => void;
+  onCursor: (point: { x: number; y: number } | null) => void;
+  onTap: (point: { x: number; y: number }) => void;
+};
+
+type Tracker = {
+  start: () => Promise<void>;
+  stop: () => void;
+};
+
+type OpenCvRuntime = {
+  Mat: new (...args: any[]) => any;
+  Size: new (width: number, height: number) => any;
+  resize: (src: any, dst: any, size: any) => void;
+  flip: (src: any, dst: any, flipCode: number) => void;
+  cvtColor: (src: any, dst: any, code: number) => void;
+  imread: (source: HTMLCanvasElement) => any;
+  imshow: (source: HTMLCanvasElement, mat: any) => void;
+  COLOR_RGBA2RGB: number;
+};
+
+type OpenCvModule = Partial<OpenCvRuntime> & {
+  onRuntimeInitialized?: () => void;
+  then?: (ready: (runtime: OpenCvModule) => void, failed: (error: unknown) => void) => unknown;
+};
+
+// Older Emscripten modules are self-resolving thenables. Never resolve a native
+// Promise with the module itself: assimilation can loop forever and freeze the UI.
+type OpenCvHandle = { runtime: OpenCvRuntime };
+
+type HandLandmarkerModule = {
+  FilesetResolver: { forVisionTasks: (url: string) => Promise<any> };
+  HandLandmarker: {
+    createFromOptions: (resolver: any, options: any) => Promise<any>;
+    createFromModelPath?: (resolver: any, path: string) => Promise<any>;
+    createFromModelBuffer?: (resolver: any, buffer: Uint8Array) => Promise<any>;
+  };
+};
+
+const OPENCV_URLS = [
+  "https://docs.opencv.org/4.x/opencv.js",
+  "https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js",
+];
+const MEDIAPIPE_WASM_URLS = [
+  "https://storage.googleapis.com/mediapipe-assets/wasm",
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm",
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm",
+];
+const MEDIAPIPE_MODULE_URLS = [
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs",
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/vision_bundle.mjs",
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.mjs",
+];
+const MODEL_URLS = [
+  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float32/1/hand_landmarker.task",
+];
+const OPENCV_TIMEOUT_MS = 15000;
+let openCvPromise: Promise<OpenCvHandle> | null = null;
+let mediaPipePromise: Promise<HandLandmarkerModule> | null = null;
+
+function loadOpenCv(): Promise<OpenCvHandle> {
+  if (typeof window === "undefined") return Promise.reject(new Error("Browser only"));
+  if (openCvPromise) return openCvPromise;
+  const getModule = () => (window as Window & { cv?: OpenCvModule }).cv;
+  const loadAttempt = (url: string, existing?: OpenCvModule) => new Promise<OpenCvHandle>((resolve, reject) => {
+    let settled = false;
+    let script: HTMLScriptElement | null = null;
+    let scriptLoaded = false;
+    const modules = new Set<OpenCvModule>();
+    const restoreCallbacks: (() => void)[] = [];
+    const finish = (result: OpenCvRuntime | Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(pollTimer);
+      window.clearTimeout(timeoutTimer);
+      restoreCallbacks.forEach((restore) => restore());
+      if (script) {
+        script.onload = null;
+        script.onerror = null;
+        if (result instanceof Error) script.remove();
+      }
+      if (result instanceof Error) reject(result);
+      else resolve({ runtime: result });
+    };
+    const fail = (error: unknown) => finish(error instanceof Error ? error : new Error(String(error)));
+    const observe = (runtime?: OpenCvModule) => {
+      if (settled || !runtime) return;
+      if (
+        typeof runtime.Mat === "function" && typeof runtime.imread === "function" &&
+        typeof runtime.flip === "function" && typeof runtime.cvtColor === "function" &&
+        typeof runtime.imshow === "function" && typeof runtime.COLOR_RGBA2RGB === "number"
+      ) {
+        finish(runtime as OpenCvRuntime);
+        return;
+      }
+      if (modules.has(runtime)) return;
+      modules.add(runtime);
+      if (typeof runtime.then === "function") {
+        // Subscribe directly; Promise.resolve/await would assimilate legacy modules.
+        runtime.then(observe, fail);
+      } else {
+        const previous = runtime.onRuntimeInitialized;
+        const initialized = () => {
+          try { previous?.call(runtime); } finally { observe(runtime); }
+        };
+        runtime.onRuntimeInitialized = initialized;
+        restoreCallbacks.push(() => {
+          if (runtime.onRuntimeInitialized === initialized) runtime.onRuntimeInitialized = previous;
+        });
+      }
+    };
+    const poll = () => {
+      try {
+        if (scriptLoaded) observe(getModule());
+        modules.forEach(observe);
+      } catch (error) { fail(error); }
+    };
+    const pollTimer = window.setInterval(poll, 100);
+    const timeoutTimer = window.setTimeout(
+      () => fail(new Error(`OpenCV.js timed out while initializing from ${url}.`)),
+      OPENCV_TIMEOUT_MS,
+    );
+    try {
+      if (existing) {
+        scriptLoaded = true;
+        observe(existing);
+      } else {
+        script = document.createElement("script");
+        script.src = url;
+        script.async = true;
+        script.dataset.openCv = "true";
+        script.onload = () => { scriptLoaded = true; poll(); };
+        script.onerror = () => fail(new Error(`OpenCV.js failed to load from ${url}.`));
+        document.head.appendChild(script);
+      }
+    } catch (error) { fail(error); }
+  });
+  openCvPromise = (async () => {
+    let lastError: unknown;
+    for (const [index, url] of OPENCV_URLS.entries()) {
+      try {
+        return await loadAttempt(url, index === 0 ? getModule() : undefined);
+      } catch (error) { lastError = error; }
+    }
+    throw lastError;
+  })().catch((error) => {
+    openCvPromise = null;
+    throw error;
+  });
+  return openCvPromise;
+}
+async function loadMediaPipe(): Promise<HandLandmarkerModule> {
+  if (!mediaPipePromise) {
+    mediaPipePromise = (async () => {
+      let lastError: unknown;
+      for (const url of MEDIAPIPE_MODULE_URLS) {
+        try {
+          return (await import(/* @vite-ignore */ url)) as HandLandmarkerModule;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("MediaPipe bundle failed to load.");
+    })();
+  }
+  return mediaPipePromise;
+}
+async function fetchModel(url: string): Promise<Uint8Array> {
+  const response = await fetch(url, { mode: "cors", cache: "force-cache" });
+  if (!response.ok) throw new Error(`Hand model request failed (${response.status} ${response.statusText}).`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength < 100000) throw new Error("Hand model response was unexpectedly small.");
+  return bytes;
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const event = error as { type?: string; target?: { src?: string; url?: string } };
+    const target = event.target?.src ?? event.target?.url;
+    if (event.type || target) {
+      return `Browser ${event.type ?? "loading"} event${target ? ` (${target})` : ""}.`;
+    }
+  }
+  try { return JSON.stringify(error); } catch { return "Unknown MediaPipe initialization error."; }
+}
+export function createHandTracker(
+  video: HTMLVideoElement,
+  processingCanvas: HTMLCanvasElement,
+  board: HTMLElement,
+  callbacks: HandTrackingCallbacks,
+): Tracker {
+  let stream: MediaStream | null = null;
+  let animationFrame: number | null = null;
+  let stopped = true;
+  let session = 0;
+  let detecting = false;
+  let landmarker: any = null;
+  let cv: OpenCvRuntime | null = null;
+  let lastTapAt = 0;
+  let previousTip: { x: number; y: number; z: number; time: number } | null = null;
+  let pinchFrames = 0;
+  let pinchHeld = false;
+  let smoothedPoint: { x: number; y: number } | null = null;
+  const context = processingCanvas.getContext("2d", { willReadFrequently: true });
+
+  const stop = () => {
+    session += 1;
+    stopped = true;
+    if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+    animationFrame = null;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = null;
+    video.srcObject = null;
+    landmarker?.close();
+    landmarker = null;
+    cv = null;
+    callbacks.onCursor(null);
+    previousTip = null;
+    pinchFrames = 0;
+    pinchHeld = false;
+    smoothedPoint = null;
+  };
+
+  const getPoint = (x: number, y: number) => {
+    const rect = board.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(rect.width, x * rect.width)),
+      y: Math.max(0, Math.min(rect.height, y * rect.height)),
+    };
+  };
+
+  const detect = (time: number) => {
+    if (stopped || !landmarker || !context) return;
+    if (detecting || video.readyState < 2) {
+      animationFrame = requestAnimationFrame(detect);
+      return;
+    }
+    detecting = true;
+    try {
+      const width = 640;
+      const height = Math.max(360, Math.round((video.videoHeight / video.videoWidth) * width) || 480);
+      processingCanvas.width = width;
+      processingCanvas.height = height;
+      if (cv) {
+        context.drawImage(video, 0, 0, width, height);
+        const source = cv.imread(processingCanvas);
+        const flipped = new cv.Mat();
+        const rgb = new cv.Mat();
+        cv.flip(source, flipped, 1);
+        cv.cvtColor(flipped, rgb, cv.COLOR_RGBA2RGB);
+        cv.imshow(processingCanvas, rgb);
+        source.delete();
+        flipped.delete();
+        rgb.delete();
+      } else {
+        // Match cv.flip(..., 1) so enabling OpenCV never reverses the hand cursor.
+        context.save();
+        context.translate(width, 0);
+        context.scale(-1, 1);
+        context.drawImage(video, 0, 0, width, height);
+        context.restore();
+      }
+      const result = landmarker.detectForVideo(processingCanvas, time);
+      const hand = result.landmarks?.[0];
+      const landmark = hand?.[8];
+      if (!landmark) {
+        callbacks.onCursor(null);
+        callbacks.onStatus("no-hand", "No hand detected.");
+        previousTip = null;
+        pinchFrames = 0;
+        pinchHeld = false;
+        smoothedPoint = null;
+      } else {
+        const rawPoint = getPoint(landmark.x, landmark.y);
+        smoothedPoint = smoothedPoint
+          ? {
+              x: smoothedPoint.x + (rawPoint.x - smoothedPoint.x) * 0.28,
+              y: smoothedPoint.y + (rawPoint.y - smoothedPoint.y) * 0.28,
+            }
+          : rawPoint;
+        const point = smoothedPoint;
+        callbacks.onCursor(point);
+        callbacks.onStatus("tracking", "Hand tracking active.");
+        const now = performance.now();
+        const prior = previousTip;
+        const thumb = hand?.[4];
+        const pinchDistance = thumb
+          ? Math.hypot(landmark.x - thumb.x, landmark.y - thumb.y, landmark.z - thumb.z)
+          : Number.POSITIVE_INFINITY;
+        const pinched = pinchDistance < 0.085;
+        const pinchReleased = pinchDistance > 0.13;
+        if (pinched) pinchFrames += 1;
+        else if (pinchReleased) {
+          pinchFrames = 0;
+          pinchHeld = false;
+        }
+        if (prior) {
+          if (
+            now - lastTapAt > 650 &&
+            pinchFrames >= 2 &&
+            !pinchHeld
+          ) {
+            lastTapAt = now;
+            callbacks.onTap(point);
+            pinchHeld = true;
+          }
+        }
+        previousTip = { x: landmark.x, y: landmark.y, z: landmark.z, time: now };
+      }
+    } catch (error) {
+      callbacks.onStatus("error", error instanceof Error ? error.message : "Hand tracking failed.");
+    } finally {
+      detecting = false;
+      animationFrame = requestAnimationFrame(detect);
+    }
+  };
+
+  const start = async () => {
+    stop();
+    const currentSession = session;
+    const isCurrent = () => !stopped && session === currentSession;
+    stopped = false;
+    callbacks.onStatus("loading", "Loading camera and hand tracking.");
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Camera access is unavailable in this browser or context.");
+      }
+      const cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      if (!isCurrent()) {
+        cameraStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      stream = cameraStream;
+      video.srcObject = stream;
+      await video.play();
+      if (!isCurrent()) return;
+      // OpenCV is optional preprocessing. MediaPipe must never wait for its CDN/WASM.
+      void loadOpenCv().then(({ runtime }) => {
+        if (isCurrent()) cv = runtime;
+      }).catch(() => {
+        // Continue using the mirrored canvas; do not overwrite MediaPipe's status.
+      });
+      callbacks.onStatus("loading", "Loading MediaPipe hand tracking.");
+      const { FilesetResolver, HandLandmarker } = await loadMediaPipe();
+      if (!isCurrent()) return;
+      let resolver: any = null;
+      let lastWasmError: unknown;
+      for (const wasmUrl of MEDIAPIPE_WASM_URLS) {
+        try {
+          resolver = await FilesetResolver.forVisionTasks(wasmUrl);
+          if (!isCurrent()) return;
+          break;
+        } catch (error) {
+          if (!isCurrent()) return;
+          lastWasmError = error;
+        }
+      }
+      if (!resolver) {
+        throw lastWasmError instanceof Error ? lastWasmError : new Error("MediaPipe WASM failed to load.");
+      }
+      const options = {
+        runningMode: "VIDEO",
+        numHands: 1,
+        minHandDetectionConfidence: 0.55,
+        minHandPresenceConfidence: 0.55,
+        minTrackingConfidence: 0.5,
+      };
+      callbacks.onStatus("loading", "Downloading the hand model.");
+      let lastModelError: unknown;
+      for (const modelAssetPath of MODEL_URLS) {
+        let modelBuffer: Uint8Array | null = null;
+        try {
+          modelBuffer = await fetchModel(modelAssetPath);
+        } catch (error) {
+          lastModelError = error;
+        }
+        const modelSources = [
+          { modelAssetPath },
+          ...(modelBuffer ? [{ modelAssetBuffer: modelBuffer }] : []),
+        ];
+        for (const modelSource of modelSources) {
+          try {
+            const createFromModelPath = HandLandmarker.createFromModelPath;
+            const createFromModelBuffer = HandLandmarker.createFromModelBuffer;
+            let candidate = null;
+            if ("modelAssetBuffer" in modelSource && modelSource.modelAssetBuffer && createFromModelBuffer) {
+              candidate = await createFromModelBuffer(resolver, modelSource.modelAssetBuffer);
+            } else if ("modelAssetPath" in modelSource && modelSource.modelAssetPath && createFromModelPath) {
+              candidate = await createFromModelPath(resolver, modelSource.modelAssetPath);
+            }
+            if (candidate) {
+              await candidate.setOptions(options);
+              if (!isCurrent()) {
+                candidate.close();
+                return;
+              }
+              landmarker = candidate;
+              break;
+            }
+          } catch (error) {
+            lastModelError = error;
+          }
+        }
+        if (landmarker) break;
+        for (const modelSource of modelSources) {
+          for (const delegate of ["GPU", "CPU"]) {
+            try {
+              const baseOptions = { ...modelSource, delegate };
+              const candidate = await HandLandmarker.createFromOptions(resolver, {
+                ...options,
+                baseOptions,
+              });
+              if (!isCurrent()) {
+                candidate.close();
+                return;
+              }
+              landmarker = candidate;
+              break;
+            } catch (error) {
+              lastModelError = error;
+            }
+          }
+          if (landmarker) break;
+        }
+        if (landmarker) break;
+      }
+      if (!landmarker) {
+        throw new Error(`MediaPipe hand model failed to initialize: ${describeError(lastModelError)}`);
+      }
+      animationFrame = requestAnimationFrame(detect);
+    } catch (error) {
+      if (!isCurrent()) return;
+      stop();
+      const status = error instanceof DOMException && error.name === "NotAllowedError" ? "denied" : "error";
+      const message =
+        status === "denied"
+          ? "Camera permission was denied."
+          : error instanceof Error
+            ? error.message
+            : "Camera or hand tracking failed.";
+      callbacks.onStatus(status, message);
+      throw error;
+    }
+  };
+
+  return { start, stop };
+}
+
+
+
+
+
+
+
+
+
+
+
+
