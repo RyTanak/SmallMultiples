@@ -72,7 +72,7 @@ const scatterAnalysis: ScatterTutorialStep[] = [
   {
     focus: 'sentiment',
     plotMode: 'hexbin',
-    message: 'Both groups have highly rated games. Titles with more reviews tend to cluster toward higher positive-review percentages. Some indie games draw a large volume of feedback and are well received.'
+    message: 'Both groups have highly rated games. Titles with more reviews tend to cluster toward higher positive-review percentages. Indie games can compete with non-indie games on sentiment, even though they tend to have lower prices.'
   }
 ];
 

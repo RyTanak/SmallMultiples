@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { interpolateBlues, interpolateRdBu } from 'd3';
+  import { interpolateBlues, interpolateRdBu, rgb } from 'd3';
   import { untrack } from 'svelte';
   import type { SteamGame } from '../../types';
   import { centerTutorialTarget, type HeatmapTutorialStep } from './chartTutorials';
@@ -12,14 +12,17 @@
     tutorialStep?: HeatmapTutorialStep;
     tutorialInset?: number;
     navigationReady?: boolean;
+    analysisMode?: boolean;
+    analysisStepIndex?: number;
     onTutorialAction?: (action: NonNullable<HeatmapTutorialStep['action']>) => void;
     explorationGame?: SteamGame | null;
   };
-  let { games, width = 620, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, explorationGame = null }: Props = $props();
+  let { games, width = 620, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, analysisMode = false, analysisStepIndex = 0, onTutorialAction, explorationGame = null }: Props = $props();
   type Metric = 'reviews' | 'sales';
   let metric = $state<Metric>('reviews');
   let requestedMetric = $state<Metric>('reviews');
   let cellsReady = $state(false);
+  let cellsSettled = $state(false);
   const cellRiseDuration = 240;
   let merged = $state(false);
   let selectedCell = $state<{ rowIndex: number; columnIndex: number } | null>(null);
@@ -40,7 +43,18 @@
     if (navigationReady && tutorialTarget) return centerTutorialTarget(tutorialTarget, tutorialInset);
   });
   $effect(() => {
-    if (navigationReady) cellsReady = true;
+    if (!navigationReady) {
+      cellsSettled = false;
+      return;
+    }
+    cellsReady = true;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      cellsSettled = true;
+      return;
+    }
+    const lastCellDelay = (genres.length - 1) * 24 + (priceRanges.length - 1) * 18;
+    const timer = window.setTimeout(() => (cellsSettled = true), lastCellDelay + 440 + 300);
+    return () => window.clearTimeout(timer);
   });
   $effect(() => {
     const nextMetric = requestedMetric;
@@ -192,6 +206,17 @@
   const colorPosition = (value: number) => colorDomain[1] === colorDomain[0]
     ? 0
     : Math.max(0, Math.min(1, (value - colorDomain[0]) / (colorDomain[1] - colorDomain[0])));
+  function cellLabelColor(fill: string) {
+    const { r, g, b } = rgb(fill);
+    const linearize = (channel: number) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+    const whiteContrast = 1.05 / (luminance + 0.05);
+    const blackContrast = (luminance + 0.05) / 0.05;
+    return whiteContrast > blackContrast ? '#fff' : '#000';
+  }
   const left = 155;
   const top = 48;
   const chartWidth = $derived(Math.max(width, 480));
@@ -243,11 +268,6 @@
 {/snippet}
 
 <section class="genre-price" style:--cell-center-inset={`${cellCenterInset}`}>
-  <header class="chart-header" style={`width: ${chartWidth}px`}>
-    <div>
-      <h2>Genre &times; price</h2>
-    </div>
-  </header>
   <div class="control-row" bind:this={chartControls} style={`width: ${chartWidth}px`}>
     <fieldset class="metric-control">
       <!-- <legend>Color represents</legend> -->
@@ -293,6 +313,9 @@
   {#if games.length === 0}
     <p>No game data available.</p>
   {:else}
+    <h3 class="heatmap-mode-heading" aria-live="polite">
+      {metric === 'reviews' ? 'Positive review %' : 'Ownership share'}
+    </h3>
     <div class="chart-scroll" bind:this={chartScroll}>
       <div class="heatmaps" class:merged class:cells-ready={cellsReady} class:metric-changing={metric !== requestedMetric} style:--cell-rise-duration={`${cellRiseDuration}ms`} id={`${id}-heatmaps`}>
       {#each panels as panel, panelIndex}
@@ -303,6 +326,11 @@
         {#each priceRanges as label, index}
           <text x={left + (index + 0.5) * cellWidth} y={28} text-anchor="middle" class="column-label">{label}</text>
         {/each}
+        {#if analysisMode && cellsSettled && metric === requestedMetric && tutorialStep?.focus === 'heatmaps'}
+          {#each (analysisStepIndex === 0 ? [1] : analysisStepIndex === 1 ? [0, 1] : panelIndex === 1 ? [0, 1, 2] : []) as columnIndex}
+            <rect class="analysis-evidence-band" x={left + columnIndex * cellWidth} y={top} width={cellWidth - 3} height={genres.length * rowHeight - 3} rx="3" />
+          {/each}
+        {/if}
         {#key metric}
         {#each panel.rows as row, rowIndex}
           {@const featuredGenre = isFeaturedGenre(row.genre, panelIndex)}
@@ -310,10 +338,11 @@
           {#each row.cells as cell, columnIndex}
             {@const highlighted = featuredGenre && featuredInfo?.priceIndex === columnIndex}
             {@const explored = isExplorationCell(row.genre, panelIndex, columnIndex)}
+            {@const fill = cell.value === null ? '#e5e7eb' : interpolateBlues(colorPosition(cell.value))}
             <g class="heatmap-cell" style:--cell-fall-delay={cellFallDelay(rowIndex, columnIndex)}>
               <title>{row.genre} · {cell.label}: {cell.value === null ? 'No data' : percent(cell.value)}; {cell.count} games; {metric === 'reviews' ? `${cell.reviews.toLocaleString()} reviews` : `${cell.estimatedOwners.toLocaleString()} estimated owners`}{highlighted ? `; includes ${featuredGame?.name}` : ''}{explored ? `; includes ${explorationGame?.name}` : ''}</title>
-              <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" fill={cell.value === null ? '#e5e7eb' : interpolateBlues(colorPosition(cell.value))} role="button" tabindex={merged ? -1 : 0} aria-label={`${row.genre}, ${cell.label}: ${cell.value === null ? 'No data' : percent(cell.value)}${highlighted ? `; includes ${featuredGame?.name}` : ''}${explored ? `; includes ${explorationGame?.name}` : ''}`} aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} onclick={() => selectCell(rowIndex, columnIndex, false)} onkeydown={(event) => selectCellWithKeyboard(event, rowIndex, columnIndex, false)} />
-              <text class="cell-value" x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.value !== null && colorPosition(cell.value) > 0.6 ? 'white' : '#172033'}>{cell.value === null ? '—' : percent(cell.value)}</text>
+              <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3" {fill} role="button" tabindex={merged ? -1 : 0} aria-label={`${row.genre}, ${cell.label}: ${cell.value === null ? 'No data' : percent(cell.value)}${highlighted ? `; includes ${featuredGame?.name}` : ''}${explored ? `; includes ${explorationGame?.name}` : ''}`} aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex} onclick={() => selectCell(rowIndex, columnIndex, false)} onkeydown={(event) => selectCellWithKeyboard(event, rowIndex, columnIndex, false)} />
+              <text class="heatmap-cell-value" x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cellLabelColor(fill)}>{cell.value === null ? '—' : percent(cell.value)}</text>
               {#if highlighted}
                 {@render featuredOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight)}
               {/if}
@@ -341,17 +370,18 @@
             {#each row.cells as cell, columnIndex}
               {@const highlighted = featuredGenre && featuredInfo?.priceIndex === columnIndex}
               {@const explored = exploredGenre && explorationInfo?.priceIndex === columnIndex}
+              {@const fill = cell.delta === null ? '#e5e7eb' : differenceColor(cell.delta)}
               <g class="heatmap-cell" style:--cell-fall-delay={cellFallDelay(rowIndex, columnIndex)}>
                 <title>{`${row.genre}, ${cell.label}. Indie: ${cell.indie === null ? 'No data' : percent(cell.indie)}. Non-indie: ${cell.nonIndie === null ? 'No data' : percent(cell.nonIndie)}. Difference: ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}.`}{highlighted ? ` Includes ${featuredGame?.name}.` : ''}</title>
                 <rect class:selected={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
                   x={left + columnIndex * cellWidth} y={top + rowIndex * rowHeight} width={cellWidth - 3} height={rowHeight - 3} rx="3"
-                  fill={cell.delta === null ? '#e5e7eb' : differenceColor(cell.delta)}
+                  {fill}
                   role="button" tabindex={merged ? 0 : -1}
                   aria-label={`${row.genre}, ${cell.label}: indie minus non-indie ${cell.delta === null ? 'No data' : percentagePoints(cell.delta)}${highlighted ? `; includes ${featuredGame?.name}` : ''}`}
                   aria-pressed={selectedCell?.rowIndex === rowIndex && selectedCell?.columnIndex === columnIndex}
                   onclick={() => selectCell(rowIndex, columnIndex, true)}
                   onkeydown={(event) => selectCellWithKeyboard(event, rowIndex, columnIndex, true)} />
-                <text x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cell.delta !== null && Math.abs(cell.delta) / differenceLimit > 0.65 ? 'white' : '#172033'}>{cell.delta === null ? '?' : percentagePoints(cell.delta)}</text>
+                <text class="heatmap-cell-value" x={left + (columnIndex + 0.5) * cellWidth - 1.5} y={top + rowIndex * rowHeight + (rowHeight - 3) / 2} dominant-baseline="middle" text-anchor="middle" fill={cellLabelColor(fill)}>{cell.delta === null ? '?' : percentagePoints(cell.delta)}</text>
                 {#if highlighted}
                   {@render featuredOutline(left + columnIndex * cellWidth, top + rowIndex * rowHeight)}
                 {/if}
@@ -438,8 +468,6 @@
 
 <style>
   .genre-price { min-width: 0; container-type: inline-size; --featured-accent: #7e22ce; --featured-tint: #faf5ff; }
-  .chart-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }
-  h2 { margin: 0 0 1rem; }
   .control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; max-width: 100%; }
   .featured-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
   .featured-picker select { min-width: 11rem; max-width: 100%; padding: 5px 8px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #172033; font: inherit; }
@@ -452,6 +480,7 @@
   .gradient { width: 120px; height: 12px; background: linear-gradient(to right, #f7fbff, #6baed6, #08306b); }
   .missing { width: 12px; height: 12px; margin-left: 0.5rem; background: #e5e7eb; }
   .chart-scroll { overflow-x: auto; }
+  .analysis-evidence-band { fill: none; stroke: #dc2626; stroke-width: 3; opacity: 0.9; pointer-events: none; }
   .heatmaps {
     --panel-gap: 12px;
     /* The cells sit to the right of each SVG's center because of the genre labels. */
@@ -479,11 +508,12 @@
     .heatmap-panel, .merged .difference-panel { transition: none; }
   }
   h3 { margin: 16px 0 0; text-align: center; font-size: 1rem; }
+  .heatmap-mode-heading { margin: 12px 0 4px; font-size: 1.2rem; }
   svg { display: block; width: 100%; height: auto; font-family: inherit; font-size: 12px; }
   .column-label { font-weight: 600; fill: #243247; }
   .row-label { fill: #243247; }
   .featured-genre { fill: var(--featured-accent); font-weight: 700; }
-  .cell-value, .featured-outline, .exploration-outline { pointer-events: none; }
+  .heatmap-cell-value, .featured-outline, .exploration-outline { pointer-events: none; }
   @media (prefers-reduced-motion: no-preference) {
     .heatmaps:not(.cells-ready) .heatmap-cell { opacity: 0; }
     .cells-ready .heatmap-cell {
@@ -513,7 +543,7 @@
   .difference-panel rect[role="button"]:focus-visible { outline: 2px solid #172033; outline-offset: 2px; }
   .difference-panel rect[role="button"].selected { stroke: #172033; stroke-width: 2; }
   .difference-panel text { pointer-events: none; }
-  .cell-details { margin-top: 16px; padding: 12px; border: 1px solid #94a3b8; border-radius: 6px; }
+  .cell-details { margin-top: 16px; padding: 12px; border: 1px solid #94a3b8; border-radius: 6px; background: #fff; }
   .cell-details-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .cell-details h3 { margin: 0; text-align: left; }
   .cell-details p { margin: 4px 0 0; color: #475569; font-size: 0.85rem; }
@@ -528,7 +558,7 @@
   .featured-locations li { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--featured-accent); border-radius: 6px; background: var(--featured-tint); }
   .location-metric { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
   @media (max-width: 560px) {
-    .chart-header, .control-row { flex-wrap: wrap; }
+    .control-row { flex-wrap: wrap; }
   }
 </style>
 

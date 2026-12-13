@@ -12,12 +12,13 @@
     tutorialStep?: ScatterTutorialStep;
     tutorialInset?: number;
     navigationReady?: boolean;
+    analysisMode?: boolean;
     onTutorialAction?: (action: NonNullable<ScatterTutorialStep['action']>) => void;
     explorationGame?: SteamGame | null;
   };
   type SelectedPoint = { game: SteamGame; chart: 'reviews' | 'sentiment' | 'playtime' };
 
-  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, onTutorialAction, explorationGame = null }: Props = $props();
+  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, analysisMode = false, onTutorialAction, explorationGame = null }: Props = $props();
   let plotControls = $state<HTMLDivElement>();
   let reviewsSection = $state<HTMLElement>();
   let playtimeSection = $state<HTMLElement>();
@@ -578,13 +579,6 @@
 {/snippet}
 
 <section class="price-comparisons">
-  <div class="header">
-    <div>
-      <h2>Price Comparisons</h2>
-      <br />
-    </div>
-  </div>
-
   <div class="legend" aria-label="Point color legend">
     <span><i class="swatch indie"></i>Indie</span>
     <span><i class="swatch non-indie"></i>Non-indie</span>
@@ -637,6 +631,9 @@
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Price vs. Review Count, ${group.label}`}>
               <g use:plotNavigation={'reviews'} class:pan-enabled={reviewsZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
+                {#if analysisMode && tutorialStep?.focus === 'reviews'}
+                  <rect class="analysis-evidence-band" x={reviewsX(0)} y="0" width={reviewsX(20) - reviewsX(0)} height={plotHeight} rx="4" />
+                {/if}
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <g class="panel-axes">
                   {#each reviewTicks as tick}
@@ -712,6 +709,9 @@
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Price vs. Playtime, ${group.label}`}>
               <g use:plotNavigation={'playtime'} class:pan-enabled={playtimeZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
+                {#if analysisMode && tutorialStep?.focus === 'playtime'}
+                  <rect class="analysis-evidence-band" x={playtimePriceX(0)} y="0" width={playtimePriceX(20) - playtimePriceX(0)} height={plotHeight} rx="4" />
+                {/if}
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <g class="panel-axes">
                   {#each playtimeTicks as tick}
@@ -914,8 +914,6 @@
   .selection-info { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; margin: 12px 0; border: 1px solid #94a3b8; border-radius: 6px; font-size: 0.85rem; }
   .selection-info button { margin-left: auto; cursor: pointer; padding: 5px 10px; }
   .price-comparisons { min-width: 0; }
-  .header { display: block; }
-  h2 { margin: 0 0 0.25rem; }
   .legend span { display: inline-flex; align-items: center; gap: 0.3rem; color: #243247; font-size: 0.78rem; white-space: nowrap; }
   .review-threshold { margin-top: 16px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
   .threshold-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -934,6 +932,7 @@
   .point-count { margin-left: auto; color: #64748b !important; }
   .charts { display: grid; gap: 24px; }
   .chart-row { min-width: 0; }
+  .analysis-evidence-band { fill: #fef3c7; stroke: #f59e0b; stroke-width: 2; opacity: 0.72; pointer-events: none; }
   .chart-row h3 { margin: 12px 0 0; color: #243247; font-size: 1rem; text-align: center; }
   .chart-pair { display: grid; grid-template-columns: repeat(2, minmax(280px, 1fr)); column-gap: 12px; overflow-x: auto; }
   .chart-pair:has(.tooltip) { overflow: visible; }
@@ -970,8 +969,8 @@
   .featured-callouts line { stroke-width: 1.5; }
   .featured-callouts circle { stroke: white; stroke-width: 1; }
   .featured-callouts text { font: 600 12px system-ui, sans-serif; fill: #172033; paint-order: stroke; stroke: white; stroke-width: 3; stroke-linejoin: round; }
-  .tooltip rect { fill: #172033; stroke: white; stroke-width: 1; }
-  .tooltip text { fill: white; font-size: 11px; }
+  .tooltip rect { fill: #d1d5db; stroke: #94a3b8; stroke-width: 1; }
+  .tooltip text { fill: #172033; font-size: 11px; }
   .tooltip text:first-of-type { font-weight: 700; }
   .exploration-point { fill: #16a34a; stroke: #166534; stroke-width: 2.5; }
   .exploration-ring { fill: none; stroke: #16a34a; stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; }

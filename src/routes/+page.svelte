@@ -79,8 +79,10 @@
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationDialogueVisible = $state(true);
+  let revisitingNpc = $state(false);
   let visualizationMessageIndex = $state(0);
   let chartPhase = $state<"tutorial" | "analysis" | "exploration">("tutorial");
+  let analysisIntroVisible = $state(false);
   const chartGuide = $derived(
     activeVisualization === 1
       ? scatterGuide
@@ -411,10 +413,13 @@
 
   const enterVisualization = (index: number) => {
     if (transitionPhase !== "idle") return;
+    revisitingNpc = interactedNpcs[index] === true;
+    interactedNpcs[index] = true;
     activeVisualization = index;
     visualizationMessageIndex = 0;
     visualizationDialogueVisible = true;
     chartPhase = "tutorial";
+    analysisIntroVisible = false;
     npc7TutorialFilter = "all";
     clearGlyphSelectionToken += 1;
     transitionPhase = "visualization-dropping";
@@ -422,6 +427,19 @@
       transitionPhase = "visualization-arriving";
       window.setTimeout(() => (transitionPhase = "idle"), 1100);
     }, 1100 + 1500);
+  };
+
+  const exploreVisualization = () => {
+    if (transitionPhase !== "idle") return;
+    visualizationMessageIndex = 0;
+    visualizationDialogueVisible = false;
+    chartPhase = "exploration";
+    analysisIntroVisible = false;
+    npc7TutorialFilter = "all";
+  };
+
+  const handleDialogueButtonKeydown = (event: KeyboardEvent) => {
+    if (event.key === " ") event.stopPropagation();
   };
 
   const exitVisualization = () => {
@@ -433,6 +451,7 @@
         activeVisualization = null;
         visualizationMessageIndex = 0;
         chartPhase = "tutorial";
+        analysisIntroVisible = false;
         centerWorldOnPlayer();
         transitionPhase = "idle";
       }, 700);
@@ -488,10 +507,20 @@
 
   const continueChartGuide = () => {
     if (!chartSteps || transitionPhase !== "idle") return;
+    if (analysisIntroVisible) {
+      analysisIntroVisible = false;
+      visualizationMessageIndex = 0;
+      chartPhase = "analysis";
+      return;
+    }
     if (!lastChartStep) visualizationMessageIndex += 1;
     else {
-      visualizationMessageIndex = 0;
-      chartPhase = chartPhase === "tutorial" ? "analysis" : "exploration";
+      if (chartPhase === "tutorial") {
+        analysisIntroVisible = true;
+      } else {
+        visualizationMessageIndex = 0;
+        chartPhase = "exploration";
+      }
     }
   };
 
@@ -738,8 +767,7 @@
           event.preventDefault();
           if (chartPhase === "exploration") {
             if (visualizationDialogueVisible) visualizationDialogueVisible = false;
-            else if (activeVisualization === 1 || activeVisualization === 3)
-              exitVisualization();
+            else exitVisualization();
             return;
           }
           if (activeVisualization === 6) {
@@ -802,7 +830,6 @@
       if (key === "e") {
         if (nearbyNpc !== -1) {
           event.preventDefault();
-          interactedNpcs[nearbyNpc] = true;
           enterVisualization(nearbyNpc);
         } else if (
           Math.abs(quizPosition - playerPosition) <= COLLISION_DISTANCE &&
@@ -946,12 +973,13 @@
   {:else if activeVisualization !== null}
     <main
       class="visualization-view"
+      class:character-clearance={activeVisualization === 1 || activeVisualization === 3}
       class:visualization-dropping={transitionPhase ===
         "visualization-dropping"}
       class:visualization-exiting={transitionPhase === "visualization-exiting"}
       class:visualization-pulling={transitionPhase === "visualization-pulling"}
       aria-label={visualizationTitles[activeVisualization]}
-      style={`--visualization-bubble-space: ${visualizationBubbleHeight + 32}px`}
+      style={`--visualization-bubble-space: ${Math.max(visualizationBubbleHeight, revisitingNpc ? 32 : 0) + 32}px`}
     >
       {#if activeVisualization !== null}
         <div
@@ -981,57 +1009,75 @@
       }
         <div
           class="npc-prompt visualization-speech-bubble"
+          class:with-revisit-actions={revisitingNpc}
           bind:this={visualizationBubble}
-          aria-live="polite"
         >
-          {#if chartPhase === "analysis" && (activeVisualization === 1 || activeVisualization === 3)}<span
-              class="speech-phase-label"
-            >
-              Analysis
-            </span>{/if}
-          {#if chartPhase === "exploration"}
-            <span>
-              Once you're done looking, press <kbd>Space</kbd> to return.
-            </span>
-          {:else if activeVisualization === 6 && visualizationMessageIndex === 12}
-            <span>
-              Once you're done looking, press <kbd>Space</kbd> to return.
-            </span>
-          {:else if !chartGuide && visualizationMessageIndex === 2}
-            <span>
-              Once you're done looking, press <kbd>Space</kbd> to return.
-            </span>
-          {:else}
-            <span>
-              {chartStep?.message ??
-                (activeVisualization === 6
-                  ? npc7Dialogues[visualizationMessageIndex]
-                  : visualizationSpeechBubbles[activeVisualization][
-                      visualizationMessageIndex
-                    ])}
-            </span>
-          {/if}
-          {#if chartPhase !== "exploration" && chartStep}
-             <span class="tutorial-navigation">
+          <div class="visualization-dialogue-copy" aria-live="polite">
+            {#if chartPhase === "exploration"}
+              <span>
+                Once you're done looking, press <kbd>Space</kbd> to return.
+              </span>
+            {:else if activeVisualization === 6 && visualizationMessageIndex === 12}
+              <span>
+                Once you're done looking, press <kbd>Space</kbd> to return.
+              </span>
+            {:else if !chartGuide && visualizationMessageIndex === 2}
+              <span>
+                Once you're done looking, press <kbd>Space</kbd> to return.
+              </span>
+            {:else if analysisIntroVisible}
+              <span>Let's look at some patterns.</span>
+            {:else}
+              <span>
+                {chartStep?.message ??
+                  (activeVisualization === 6
+                    ? npc7Dialogues[visualizationMessageIndex]
+                    : visualizationSpeechBubbles[activeVisualization][
+                        visualizationMessageIndex
+                      ])}
+              </span>
+            {/if}
+            {#if chartPhase !== "exploration" && chartStep}
+              <span class="tutorial-navigation">
+                <button
+                  type="button"
+                  onclick={continueChartGuide}
+                  onkeydown={handleDialogueButtonKeydown}
+                >
+                  {chartAdvanceLabel}
+                </button>
+                {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
+                  Press <kbd>Space</kbd> to continue.
+                {/if}
+              </span>
+            {:else if chartPhase === "tutorial" && visualizationMessageIndex === 0}
+              <span>Press <kbd>Space</kbd> to continue.</span>
+            {/if}
+          </div>
+          {#if revisitingNpc}
+            <div class="revisit-actions" role="group" aria-label="Revisit options">
+              {#if chartPhase !== "exploration"}
+                <button
+                  type="button"
+                  onclick={exploreVisualization}
+                  onkeydown={handleDialogueButtonKeydown}
+                >Explore</button>
+              {/if}
               <button
                 type="button"
-                onclick={continueChartGuide}
-                onkeydown={(event) => {
-                  if (event.key === " ") event.stopPropagation();
-                }}
-              >
-                {chartAdvanceLabel}
-              </button>
-               {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
-                 Press <kbd>Space</kbd> to continue.
-               {/if}
-            </span>
-           {:else if chartPhase === "tutorial" && visualizationMessageIndex === 0}
-            <span>
-               Press <kbd>Space</kbd> to continue.
-            </span>
+                onclick={exitVisualization}
+                onkeydown={handleDialogueButtonKeydown}
+              >Exit</button>
+            </div>
           {/if}
         </div>
+      {:else if revisitingNpc && transitionPhase === "idle"}
+        <button
+          class="revisit-exit"
+          type="button"
+          onclick={exitVisualization}
+          onkeydown={handleDialogueButtonKeydown}
+        >Exit</button>
       {/if}
       {#if activeNpc7TutorialImages}
         <div
@@ -1045,7 +1091,9 @@
       {/if}
       {#if chartGuide}
         <div class="visualization-heading">
-          <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
+          {#if activeVisualization !== 1 && activeVisualization !== 3}
+            <p>NPC {activeVisualization + 1} of {visualizationTitles.length}</p>
+          {/if}
           <h1>{visualizationTitles[activeVisualization]}</h1>
           {#if chartPhase === "exploration"}
             <p>
@@ -1068,6 +1116,7 @@
             : scatterGuide[chartPhase][visualizationMessageIndex]}
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
+          analysisMode={chartPhase === "analysis"}
           onTutorialAction={handleChartTutorialAction}
         />
       {:else if activeVisualization === 2}
@@ -1080,6 +1129,8 @@
             : heatmapGuide[chartPhase][visualizationMessageIndex]}
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
+          analysisMode={chartPhase === "analysis"}
+          analysisStepIndex={visualizationMessageIndex}
           onTutorialAction={handleChartTutorialAction}
         />
       {:else if activeVisualization === 4}
@@ -1089,7 +1140,7 @@
       {:else}
         <Glyphs
           {games}
-          interactionEnabled={activeVisualization === 6 &&
+          interactionEnabled={chartPhase === "exploration" ||
             [3, 5, 7, 9, 10, 11, 12].includes(visualizationMessageIndex)}
           tutorialFilter={activeVisualization === 6
             ? npc7TutorialFilter
@@ -1156,6 +1207,8 @@
   {:else if explorationComplete}
     <main
       class="visualization-view exploration-view"
+      class:character-clearance={!!explorationGame &&
+        (explorationVisualization === 1 || explorationVisualization === 3)}
       class:visualization-dropping={transitionPhase === "exploration-dropping"}
       class:visualization-exiting={transitionPhase === "exploration-exiting"}
       class:visualization-pulling={transitionPhase === "exploration-pulling"}
@@ -1434,7 +1487,7 @@
     color: #000 !important;
   }
 
-  :global(svg text),
+  :global(svg text:not(.heatmap-cell-value)),
   :global(svg title) {
     color: #000 !important;
     fill: #000 !important;
@@ -2207,6 +2260,7 @@
   }
 
   .visualization-view {
+    --character-stage-height: 8rem;
     position: relative;
     box-sizing: border-box;
     min-height: calc(100vh - 75px);
@@ -2214,6 +2268,10 @@
       var(--visualization-bubble-space, 2rem);
     overflow-x: hidden;
     scroll-padding-bottom: var(--visualization-bubble-space, 2rem);
+  }
+
+  .character-clearance {
+    padding-bottom: max(var(--visualization-bubble-space, 2rem), var(--character-stage-height));
   }
 
   .visualization-speech-bubble {
@@ -2224,6 +2282,45 @@
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
+  }
+
+  .visualization-dialogue-copy {
+    display: grid;
+    min-width: 0;
+    gap: inherit;
+    place-items: center;
+  }
+
+  .visualization-speech-bubble.with-revisit-actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1rem;
+  }
+
+  .revisit-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .revisit-actions button, .revisit-exit {
+    padding: 0.4rem 0.65rem;
+    border: 2px solid #444;
+    border-radius: 0.45rem;
+    background: #fff;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .revisit-exit {
+    position: fixed;
+    right: 1rem;
+    bottom: 0.75rem;
+    z-index: 10;
+  }
+
+  @media (max-width: 520px) {
+    .visualization-speech-bubble.with-revisit-actions { grid-template-columns: 1fr; }
+    .revisit-actions { flex-direction: row; }
   }
 
   .visualization-speech-bubble::before {
@@ -2258,7 +2355,7 @@
     bottom: 0;
     left: 0;
     z-index: 8;
-    height: 8rem;
+    height: var(--character-stage-height, 8rem);
     pointer-events: none;
   }
 
@@ -2373,16 +2470,6 @@
 
   .tutorial-navigation {
     font-size: 0.875em;
-  }
-
-  .speech-phase-label {
-    display: block;
-    margin-bottom: 0.25rem;
-    color: #64748b;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .tutorial-navigation button {
