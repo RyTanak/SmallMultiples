@@ -2,16 +2,16 @@
   import * as d3 from 'd3';
   import type { SteamGame } from '../../types';
 
-  type Props = { games: SteamGame[]; width?: number; height?: number; showTrendLines?: boolean; explorationGame?: SteamGame | null };
+  type Props = { games: SteamGame[]; width?: number; height?: number; showTrendLines?: boolean; messageIndex?: number; explorationGame?: SteamGame | null };
   type Category = 'indie' | 'nonIndie';
   type PriceBand = { price: number; game: SteamGame };
   type YearSummary = { year: number; indie: PriceBand[]; nonIndie: PriceBand[] };
   type PricePoint = { year: number; price: number };
   type DotDefinition = { category: Category; rank: number; points: PricePoint[] };
-  type DotPoint = PricePoint & { category: Category; rank: number; overlap: boolean };
+  type DotPoint = PricePoint & { category: Category; rank: number; overlap: boolean; sameRankOverlap: boolean };
   type TrendLine = { category: Category; startYear: number; endYear: number; startPrice: number; endPrice: number };
 
-  let { games, width = 760, height = 430, showTrendLines = false, explorationGame = null }: Props = $props();
+  let { games, width = 760, height = 430, showTrendLines = false, messageIndex = 0, explorationGame = null }: Props = $props();
 
   // Raise this value to show fewer games, or lower it to include more.
   const MIN_TOTAL_REVIEWS = 3_000;
@@ -146,21 +146,21 @@
     return points
       .map((point): DotPoint => ({
         ...point,
-        // overlap: points.some(
-        //   (other) =>
-        //     other !== point &&
-        //     other.category !== point.category &&
-        //     other.year === point.year &&
-        //     Math.abs(other.price - point.price) <= PRICE_MATCH_MARGIN + 1e-9
-        // )
         overlap: points.some(
-  (other) =>
-    other !== point &&
-    other.category !== point.category &&
-    other.rank === point.rank &&
-    other.year === point.year &&
-    Math.abs(other.price - point.price) <= PRICE_MATCH_MARGIN + 1e-9
-)
+          (other) =>
+            other !== point &&
+            other.category !== point.category &&
+            other.year === point.year &&
+            Math.abs(other.price - point.price) <= PRICE_MATCH_MARGIN + 1e-9
+        ),
+        sameRankOverlap: points.some(
+          (other) =>
+            other !== point &&
+            other.category !== point.category &&
+            other.rank === point.rank &&
+            other.year === point.year &&
+            Math.abs(other.price - point.price) <= PRICE_MATCH_MARGIN + 1e-9
+        )
       }))
       .sort((a, b) => a.rank - b.rank);
   });
@@ -258,7 +258,8 @@
         <circle
           class:dimmed-dot={hoveredYear !== null && hoveredYear !== dot.year}
           class:selected-dot={hoveredYear === dot.year}
-          class:overlap-dot={dot.overlap}
+          class:overlap-dot={dot.sameRankOverlap}
+          class:overlap-focus={messageIndex === 2 && dot.overlap}
           class={`dot ${dot.category}-dot rank-${dot.rank + 1}`}
           cx={xScale(dot.year)}
           cy={yScale(dot.price)}
@@ -338,6 +339,7 @@
   .indie-dot { fill: #f97316; }
   .nonIndie-dot { fill: #64748b; }
   .overlap-dot { fill: #8b5cf6; }
+  .overlap-focus { fill: #f59e0b; }
   .trend-line { fill: none; stroke: #dc2626; stroke-width: 2.5; pointer-events: none; }
   .nonIndie-trend-line { stroke-dasharray: 7 4; }
   /* .overlap-dot {

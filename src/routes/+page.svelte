@@ -115,6 +115,7 @@
   let quizResumePrompt = $state(false);
   let visitedNpcs = $state<boolean[]>([]);
   let interactedNpcs = $state<boolean[]>([]);
+  let highestInteractedNpc = $state(-1);
   let explorationVisualization = $state(0);
   let explorationQuery = $state("");
   let explorationGame = $state<SteamGame | null>(null);
@@ -155,6 +156,28 @@
         { id: "reviews-indie", label: "High percentages of positive reviews are mostly limited to indie games." },
         { id: "reviews-non-indie", label: "High percentages of positive reviews are mostly limited to non-indie games." },
         { id: "reviews-identical", label: "Games within each group receive nearly identical percentages of positive reviews." },
+      ],
+    },
+    {
+      id: "common-prices-over-time",
+      question: "How did common prices change over time?",
+      correctAnswerId: "prices-indie-steady",
+      options: [
+        { id: "prices-indie-steady", label: "They remained largely the same for indies, but increased substantially for non-indies over the last 10 years." },
+        { id: "prices-both-steady", label: "They remained largely the same for both indies and non-indies." },
+        { id: "prices-indie-increased", label: "They increased substantially for indies, but remained largely the same for non-indies." },
+        { id: "prices-both-increased", label: "They increased substantially for both indies and non-indies." },
+      ],
+    },
+    {
+      id: "indie-dominated-genres",
+      question: "What genres are dominated by indies?",
+      correctAnswerId: "genres-casual-simulation-early-access",
+      options: [
+        { id: "genres-casual-simulation-early-access", label: "Casual, Simulation, and Early Access." },
+        { id: "genres-action-adventure", label: "Action and Adventure." },
+        { id: "genres-free-to-play", label: "Free to Play." },
+        { id: "genres-rpg-strategy", label: "RPG and Strategy." },
       ],
     },
   ];
@@ -260,20 +283,21 @@
     ],
     [],
     [
-      "These dots represent common prices per year. The larger dots are the more common price (1st > 2nd > 3rd). The orange dots are indies and the grey are non indies. Same size overlap is purple. Feel free to hover over a year to see what popular games are those prices!",
+      "These dots represent common prices per year. The larger dots are the more common price (1st > 2nd > 3rd). The orange dots are indies and the grey are non indies. Same-size overlap is purple; during the overlap insight, all overlapping dots are highlighted. Feel free to hover over a year to see what popular games are those prices!",
       "As you can see, non indie games rose a lot in price in the last 10 years, while indies stayed mostly the same.",
-      "The amount of total overlap is relatively small, meaning that indies and non indies mostly offered different price niches to each other.",
+      "It also appears that there was not much overlap between common prices for indie and non indie. This could mean that they have always seemed to occupy different pricing niches.",
     ],
     [],
     [
       "This visualization shows the total review amounts for each genre and how many are indie for each. You can also see the percentage of games in the indie and non indie categories that are of each genre. Feel free to check out example games for each genre!",
-      "The casual, simulation, and early access genres are dominated by indies. Casual and simulation appear to be indie specific niches. Free to play is dominated by non indies. Maybe early access is a good way for indies to get funds and testing.",
+      "The casual, simulation, and early access genres are dominated by indies. Casual and simulation appear to be indie specific niches. Maybe early access is a good way for indies to get funds and testing.",
+      "Free to play is dominated by non indies.",
       "Action and adventure are the first and second most popular genres for both respectively. This means that both types of developers can make games in the most desired genres",
     ],
     [
       "This visualization explores how many sucessful games can be made by an indie studio vs a non indie studio. You can change the review count to determine what's considered a successful game.",
       "At 100,000 reviews, only non indie studios made more than 2 successful games.",
-      "As you can see, it's less common for indie studios to have success. Both indie and non indie have around 80 studios that had a game over 100,000 reviews, and with so many more indie studios, a much smaller percent reached this level. Regardless, it is still proved to be possible.",
+      "Non indie studios having successful game (100,000 reviews) is about 3 times more likely, given how there are much more indie studios and around the same amount of successful ones. This means that indie studios can be successful, to a level that competes with non indies, but it's a lot more rare.",
     ],
     [
       "Game glyphs message 1.",
@@ -379,9 +403,19 @@
     baseNpcPositions.map((position) => position + worldOffset),
   );
   const quizPosition = $derived(baseQuizPosition + worldOffset);
+  const getMovementMaxBasePosition = () => {
+    const nextNpcIndex = highestInteractedNpc + 1;
+    if (nextNpcIndex >= baseNpcPositions.length - 1) return WORLD_MAX_POSITION;
+
+    const boundaryStartIndex = nextNpcIndex;
+    const boundaryEndIndex = nextNpcIndex + 1;
+    return (
+      baseNpcPositions[boundaryStartIndex] +
+      baseNpcPositions[boundaryEndIndex]
+    ) / 2;
+  };
   const allNpcsInteracted = $derived(
-    interactedNpcs.length === npcPositions.length &&
-      interactedNpcs.every(Boolean),
+    baseNpcPositions.every((_, index) => interactedNpcs[index] === true),
   );
 
   const centerWorldOnPlayer = () => {
@@ -410,7 +444,10 @@
   const enterVisualization = (index: number) => {
     if (transitionPhase !== "idle") return;
     revisitingNpc = interactedNpcs[index] === true;
-    interactedNpcs[index] = true;
+    const nextInteractedNpcs = [...interactedNpcs];
+    nextInteractedNpcs[index] = true;
+    interactedNpcs = nextInteractedNpcs;
+    highestInteractedNpc = Math.max(highestInteractedNpc, index);
     activeVisualization = index;
     visualizationMessageIndex = 0;
     visualizationDialogueVisible = true;
@@ -721,6 +758,7 @@
       const minimumPlayerPosition = Math.max(40, halfViewportWidth);
       const maximumPlayerPosition = Math.min(
         WORLD_MAX_POSITION + worldOffset,
+        getMovementMaxBasePosition() + worldOffset,
         WORLD_TRACK_WIDTH - halfViewportWidth,
       );
       const nextPosition = Math.max(
@@ -804,7 +842,15 @@
           }
           if (chartGuide) {
             continueChartGuide();
-          } else if (visualizationMessageIndex < 2) {
+          } else if (
+            (activeVisualization === 0 || activeVisualization === 2)
+              ? visualizationMessageIndex < 3
+              : activeVisualization === 4
+                ? visualizationMessageIndex < 4
+                : activeVisualization === 5
+                  ? visualizationMessageIndex < 3
+                : visualizationMessageIndex < 2
+          ) {
             visualizationMessageIndex += 1;
           } else {
             if (visualizationDialogueVisible) visualizationDialogueVisible = false;
@@ -1013,7 +1059,12 @@
               <span>
                 Once you're done looking, press <kbd>Space</kbd> to return.
               </span>
-            {:else if !chartGuide && visualizationMessageIndex === 2}
+            {:else if
+              !chartGuide &&
+              (((activeVisualization === 0 || activeVisualization === 2) && visualizationMessageIndex === 3) ||
+                (activeVisualization === 4 && visualizationMessageIndex === 4) ||
+                (activeVisualization === 5 && visualizationMessageIndex === 3) ||
+                ((activeVisualization !== 0 && activeVisualization !== 2 && activeVisualization !== 4 && activeVisualization !== 5) && visualizationMessageIndex === 2))}
               <span>
                 Once you're done looking, press <kbd>Space</kbd> to return.
               </span>
@@ -1112,7 +1163,7 @@
           onTutorialAction={handleChartTutorialAction}
         />
       {:else if activeVisualization === 2}
-        <PriceTrend {games} showTrendLines={visualizationMessageIndex === 1} />
+        <PriceTrend {games} messageIndex={visualizationMessageIndex} showTrendLines={visualizationMessageIndex === 1} />
       {:else if activeVisualization === 3}
         <GPHeatmap
           {games}
@@ -1128,7 +1179,7 @@
       {:else if activeVisualization === 4}
         <SplitGenreReviews {games} messageIndex={visualizationMessageIndex} />
       {:else if activeVisualization === 5}
-        <DeveloperSuccess {games} />
+        <DeveloperSuccess {games} messageIndex={visualizationMessageIndex} />
       {:else}
         <Glyphs
           {games}

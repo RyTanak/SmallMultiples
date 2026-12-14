@@ -93,8 +93,9 @@
   const segmentWidth = (value: number) => xScale(value);
   const rowY = (genre: string) => yScale(genre) ?? barMargin.top;
   const isMessageHighlight = (genre: string) => messageIndex === 1 && highlightedGenres.has(genre.trim().toLowerCase());
-  const isMessageThreeAction = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'action';
-  const isMessageThreeAdventure = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'adventure';
+  const isMessageNonIndieHighlight = (genre: string) => messageIndex === 2 && genre.trim().toLowerCase() === 'free to play';
+  const isMessageThreeAction = (genre: string) => messageIndex === 3 && genre.trim().toLowerCase() === 'action';
+  const isMessageThreeAdventure = (genre: string) => messageIndex === 3 && genre.trim().toLowerCase() === 'adventure';
   const isExplorationGenre = (genre: string) => explorationGame?.genres.includes(genre) ?? false;
   const piePath = (slice: d3.PieArcDatum<GenreRow>) => arc(slice) ?? '';
   const pieLabel = (slice: d3.PieArcDatum<GenreRow>) => {
@@ -170,13 +171,13 @@
           {@const y = rowY(row.genre)}
           {@const band = yScale.bandwidth()}
           {@const indieWidth = segmentWidth(row.indieReviews)}
-          <text class:active-label={activeGenre === row.genre} class:message-highlight-label={isMessageHighlight(row.genre)} class:exploration-label={isExplorationGenre(row.genre)} class="genre-label" x={barMargin.left - 10} y={y + band / 2 + 4} text-anchor="end">
+          <text class:active-label={activeGenre === row.genre} class:message-highlight-label={isMessageHighlight(row.genre) || isMessageNonIndieHighlight(row.genre)} class:exploration-label={isExplorationGenre(row.genre)} class="genre-label" x={barMargin.left - 10} y={y + band / 2 + 4} text-anchor="end">
             {row.genre}
           </text>
           <rect
             class:active-segment={activeGenre === row.genre}
             class:inactive-segment={activeGenre !== null && activeGenre !== row.genre}
-            class:message-highlight={isMessageHighlight(row.genre)}
+            class:message-highlight={isMessageNonIndieHighlight(row.genre)}
             class:exploration-segment={isExplorationGenre(row.genre)}
             class="non-indie-segment"
             x={barMargin.left}
@@ -455,12 +456,12 @@
   }
 
   .message-highlight {
-    stroke: #dc2626;
+    stroke: #0f172a;
     stroke-width: 2.5;
   }
 
   .message-highlight-label {
-    fill: #dc2626;
+    fill: #0f172a;
     font-weight: 800;
   }
 
