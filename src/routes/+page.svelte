@@ -503,6 +503,7 @@
     }, 1100 + 1500);
   };
 
+
   const exitQuiz = (update: () => void) => {
     if (transitionPhase !== "idle") return;
     transitionPhase = "quiz-exiting";
@@ -2028,6 +2029,7 @@
     box-shadow: 0 0.35rem 0.8rem #0f172a33;
     object-fit: cover;
   }
+
 
   .npc-prompt::before {
     position: absolute;
