@@ -2274,6 +2274,9 @@
     color: #6b7280;
     font-size: 0.82rem;
   }
+  .exploration-view :global(.parallel-coordinates .selection) {
+    min-height: 10.5rem;
+  }
 
   .visualization-view {
     --character-stage-height: 8rem;
