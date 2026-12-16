@@ -2,7 +2,7 @@
   import { interpolateBlues, interpolateRdBu, rgb } from 'd3';
   import { untrack } from 'svelte';
   import type { SteamGame } from '../../types';
-  import { centerTutorialTarget, type HeatmapTutorialStep } from './chartTutorials';
+  import { centerTutorialTarget, ownershipMetricLabel, type HeatmapTutorialStep } from './chartTutorials';
   import { featuredGameIds, isFeaturedGame } from './featuredGames';
 
   type Props = {
@@ -272,7 +272,7 @@
     <fieldset class="metric-control">
       <!-- <legend>Color represents</legend> -->
       <label><input type="radio" name="gp-heatmap-metric" value="reviews" bind:group={requestedMetric} />Positive review %</label>
-      <label><input type="radio" name="gp-heatmap-metric" value="sales" bind:group={requestedMetric} />Ownership share</label>
+      <label><input type="radio" name="gp-heatmap-metric" value="sales" bind:group={requestedMetric} />{ownershipMetricLabel}</label>
     </fieldset>
     {#if featuredGames.length}
       <label class="featured-picker">
@@ -314,14 +314,14 @@
     <p>No game data available.</p>
   {:else}
     <h3 class="heatmap-mode-heading" aria-live="polite">
-      {metric === 'reviews' ? 'Positive review %' : 'Ownership share'}
+      {metric === 'reviews' ? 'Positive review %' : ownershipMetricLabel}
     </h3>
     <div class="chart-scroll" bind:this={chartScroll}>
       <div class="heatmaps" class:merged class:cells-ready={cellsReady} class:metric-changing={metric !== requestedMetric} style:--cell-rise-duration={`${cellRiseDuration}ms`} id={`${id}-heatmaps`}>
       {#each panels as panel, panelIndex}
       <div class="heatmap-panel" class:non-indie={panelIndex === 1} aria-hidden={merged}>
       <h3>{panel.label}</h3>
-      <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label={`${panel.label} genre price heatmap: ${metric === 'reviews' ? 'positive review percentage' : 'estimated ownership share'}`}>
+      <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label={`${panel.label} genre price heatmap: ${metric === 'reviews' ? 'positive review percentage' : 'percent of estimated owners'}`}>
         <title>Genres by price range</title>
         {#each priceRanges as label, index}
           <text x={left + (index + 0.5) * cellWidth} y={28} text-anchor="middle" class="column-label">{label}</text>
@@ -358,7 +358,7 @@
       {/each}
       <div class="difference-panel" aria-hidden={!merged}>
         <h3>Indie minus non-indie</h3>
-        <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label={`Genre price heatmap of differences in ${metric === 'reviews' ? 'positive review percentage' : 'ownership share'}`}>
+        <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} role="img" aria-label={`Genre price heatmap of differences in ${metric === 'reviews' ? 'positive review percentage' : 'percent of estimated owners'}`}>
           {#each priceRanges as label, index}
             <text x={left + (index + 0.5) * cellWidth} y={28} text-anchor="middle" class="column-label">{label}</text>
           {/each}
@@ -431,7 +431,7 @@
               <strong>{location.genre}</strong>
               <span>{priceRanges[featuredInfo.priceIndex]}</span>
               <span class="location-metric">
-                {metric === 'reviews' ? 'Cell positive reviews' : 'Cell ownership share'}
+                {metric === 'reviews' ? 'Cell positive reviews' : ownershipMetricLabel}
                 <strong>{location.value === null ? 'No data' : percent(location.value)}</strong>
               </span>
             </li>
