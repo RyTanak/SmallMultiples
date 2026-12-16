@@ -326,11 +326,6 @@
         {#each priceRanges as label, index}
           <text x={left + (index + 0.5) * cellWidth} y={28} text-anchor="middle" class="column-label">{label}</text>
         {/each}
-        {#if analysisMode && cellsSettled && metric === requestedMetric && tutorialStep?.focus === 'heatmaps'}
-          {#each (analysisStepIndex === 0 ? [1] : analysisStepIndex === 1 ? [0, 1] : panelIndex === 1 ? [0, 1, 2] : []) as columnIndex}
-            <rect class="analysis-evidence-band" x={left + columnIndex * cellWidth} y={top} width={cellWidth - 3} height={genres.length * rowHeight - 3} rx="3" />
-          {/each}
-        {/if}
         {#key metric}
         {#each panel.rows as row, rowIndex}
           {@const featuredGenre = isFeaturedGenre(row.genre, panelIndex)}
@@ -353,6 +348,11 @@
           {/each}
         {/each}
         {/key}
+        {#if analysisMode && cellsSettled && metric === requestedMetric && tutorialStep?.focus === 'heatmaps'}
+          {#each (analysisStepIndex === 0 ? [1] : analysisStepIndex === 1 ? [0, 1] : panelIndex === 1 ? [0, 1, 2] : []) as columnIndex}
+            <rect class="analysis-evidence-band" x={left + columnIndex * cellWidth + 1} y={top + 1} width={cellWidth - 5} height={genres.length * rowHeight - 5} rx="3" />
+          {/each}
+        {/if}
       </svg>
       </div>
       {/each}
@@ -480,7 +480,7 @@
   .gradient { width: 120px; height: 12px; background: linear-gradient(to right, #f7fbff, #6baed6, #08306b); }
   .missing { width: 12px; height: 12px; margin-left: 0.5rem; background: #e5e7eb; }
   .chart-scroll { overflow-x: auto; }
-  .analysis-evidence-band { fill: none; stroke: #dc2626; stroke-width: 3; opacity: 0.9; pointer-events: none; }
+  .analysis-evidence-band { fill: none; stroke: #dc2626; stroke-width: 4; pointer-events: none; }
   .heatmaps {
     --panel-gap: 12px;
     /* The cells sit to the right of each SVG's center because of the genre labels. */
