@@ -65,8 +65,25 @@ const MODEL_URLS = [
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float32/1/hand_landmarker.task",
 ];
 const OPENCV_TIMEOUT_MS = 15000;
+const MODEL_OPERATION_TIMEOUT_MS = 30000;
 let openCvPromise: Promise<OpenCvHandle> | null = null;
 let mediaPipePromise: Promise<HandLandmarkerModule> | null = null;
+
+function withTimeout<T>(promise: Promise<T>, message: string, timeoutMs = MODEL_OPERATION_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timeout);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timeout);
+        reject(error);
+      },
+    );
+  });
+}
 
 function loadOpenCv(): Promise<OpenCvHandle> {
   if (typeof window === "undefined") return Promise.reject(new Error("Browser only"));
@@ -176,11 +193,17 @@ async function loadMediaPipe(): Promise<HandLandmarkerModule> {
   return mediaPipePromise;
 }
 async function fetchModel(url: string): Promise<Uint8Array> {
-  const response = await fetch(url, { mode: "cors", cache: "force-cache" });
-  if (!response.ok) throw new Error(`Hand model request failed (${response.status} ${response.statusText}).`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength < 100000) throw new Error("Hand model response was unexpectedly small.");
-  return bytes;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), MODEL_OPERATION_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { mode: "cors", cache: "force-cache", signal: controller.signal });
+    if (!response.ok) throw new Error(`Hand model request failed (${response.status} ${response.statusText}).`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength < 100000) throw new Error("Hand model response was unexpectedly small.");
+    return bytes;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 function describeError(error: unknown): string {
@@ -399,12 +422,18 @@ export function createHandTracker(
             const createFromModelBuffer = HandLandmarker.createFromModelBuffer;
             let candidate = null;
             if ("modelAssetBuffer" in modelSource && modelSource.modelAssetBuffer && createFromModelBuffer) {
-              candidate = await createFromModelBuffer(resolver, modelSource.modelAssetBuffer);
+              candidate = await withTimeout(
+                createFromModelBuffer(resolver, modelSource.modelAssetBuffer),
+                "Timed out while initializing the hand model.",
+              );
             } else if ("modelAssetPath" in modelSource && modelSource.modelAssetPath && createFromModelPath) {
-              candidate = await createFromModelPath(resolver, modelSource.modelAssetPath);
+              candidate = await withTimeout(
+                createFromModelPath(resolver, modelSource.modelAssetPath),
+                "Timed out while initializing the hand model.",
+              );
             }
             if (candidate) {
-              await candidate.setOptions(options);
+              await withTimeout(candidate.setOptions(options), "Timed out while configuring the hand model.");
               if (!isCurrent()) {
                 candidate.close();
                 return;
@@ -421,10 +450,13 @@ export function createHandTracker(
           for (const delegate of ["GPU", "CPU"]) {
             try {
               const baseOptions = { ...modelSource, delegate };
-              const candidate = await HandLandmarker.createFromOptions(resolver, {
-                ...options,
-                baseOptions,
-              });
+              const candidate = await withTimeout(
+                HandLandmarker.createFromOptions(resolver, {
+                  ...options,
+                  baseOptions,
+                }),
+                "Timed out while initializing the hand model.",
+              );
               if (!isCurrent()) {
                 candidate.close();
                 return;

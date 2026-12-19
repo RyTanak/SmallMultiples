@@ -317,7 +317,7 @@
       "Game glyphs message 3.",
     ],
   ];
-  const PLAYER_SPEED = 240;
+  const PLAYER_SPEED = 280;
   const WORLD_TRACK_WIDTH = 7000;
   const groundTileCount = Math.ceil(WORLD_TRACK_WIDTH / 48) + 1;
   const WORLD_MAX_POSITION = 3480;
@@ -518,6 +518,7 @@
       window.setTimeout(() => (transitionPhase = "idle"), 1100);
     }, 1100 + 1500);
   };
+
 
   const exitQuiz = (update: () => void) => {
     if (transitionPhase !== "idle") return;
@@ -1046,6 +1047,7 @@
   {:else if activeVisualization !== null && !visualizationTransitionActive}
     <main
       class="visualization-view"
+      class:scatterplot-view={activeVisualization === 1}
       class:character-clearance={activeVisualization === 1 || activeVisualization === 3}
       class:visualization-dropping={transitionPhase ===
         "visualization-dropping"}
@@ -1083,6 +1085,9 @@
           bind:this={visualizationBubble}
         >
           <div class="visualization-dialogue-copy" aria-live="polite">
+            {#if activeVisualization === 1 && chartPhase === "analysis"}
+              <span class="speech-phase-label">Analysis</span>
+            {/if}
             {#if chartPhase === "exploration"}
               <span>
                 Once you're done looking, press <kbd>Space</kbd> to return.
@@ -1101,7 +1106,7 @@
                 Once you're done looking, press <kbd>Space</kbd> to return.
               </span>
             {:else if analysisIntroVisible}
-              <span>Let's look at some patterns.</span>
+              <span>{activeVisualization === 1 ? "Let's explore some patterns." : "Let's look at some patterns."}</span>
             {:else}
               <span>
                 {chartStep?.message ??
@@ -1112,6 +1117,9 @@
                       ])}
               </span>
             {/if}
+            {#if chartPhase === "analysis" && chartStep && "takeaway" in chartStep && chartStep.takeaway}
+              <span class="analysis-takeaway">{chartStep.takeaway}</span>
+            {/if}
             {#if chartPhase !== "exploration" && chartStep}
               <span class="tutorial-navigation">
                 <button
@@ -1121,7 +1129,7 @@
                 >
                   {chartAdvanceLabel}
                 </button>
-               {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
+                {#if chartPhase === "tutorial" && visualizationMessageIndex === 0}
                   or Press <kbd>Space</kbd> to Continue
                 {/if}
               </span>
@@ -1192,7 +1200,6 @@
           tutorialInset={visualizationBubbleHeight + 48}
           navigationReady={transitionPhase === "idle"}
           analysisMode={chartPhase === "analysis"}
-          onTutorialAction={handleChartTutorialAction}
         />
       {:else if activeVisualization === 2}
         <PriceTrend {games} messageIndex={visualizationMessageIndex} showTrendLines={visualizationMessageIndex === 1} />
@@ -1267,6 +1274,7 @@
   {:else if explorationComplete}
     <main
       class="visualization-view exploration-view"
+      class:scatterplot-view={!!explorationGame && explorationVisualization === 1}
       class:character-clearance={!!explorationGame &&
         (explorationVisualization === 1 || explorationVisualization === 3)}
       class:visualization-dropping={transitionPhase === "exploration-dropping"}
@@ -2075,6 +2083,7 @@
     object-fit: cover;
   }
 
+
   .npc-prompt::before {
     position: absolute;
     bottom: -0.95rem;
@@ -2433,6 +2442,11 @@
     padding-bottom: max(var(--visualization-bubble-space, 2rem), var(--character-stage-height));
   }
 
+  .scatterplot-view,
+  :global(body:has(.scatterplot-view)) {
+    overflow-x: clip;
+  }
+
   .visualization-speech-bubble {
     position: fixed;
     right: auto;
@@ -2448,6 +2462,14 @@
     min-width: 0;
     gap: inherit;
     place-items: center;
+  }
+
+  .speech-phase-label {
+    margin-bottom: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
   .visualization-speech-bubble.with-revisit-actions {

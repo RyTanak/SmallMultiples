@@ -13,30 +13,38 @@
     tutorialInset?: number;
     navigationReady?: boolean;
     analysisMode?: boolean;
-    onTutorialAction?: (action: NonNullable<ScatterTutorialStep['action']>) => void;
     explorationGame?: SteamGame | null;
   };
   type SelectedPoint = { game: SteamGame; chart: 'reviews' | 'sentiment' | 'playtime' };
 
-  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, analysisMode = false, onTutorialAction, explorationGame = null }: Props = $props();
-  let plotControls = $state<HTMLDivElement>();
+  let { games, width = 1240, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, analysisMode = false, explorationGame = null }: Props = $props();
   let reviewsSection = $state<HTMLElement>();
   let playtimeSection = $state<HTMLElement>();
   let sentimentSection = $state<HTMLElement>();
   let filtersSection = $state<HTMLDivElement>();
+  let filtersHeight = $state(0);
   const tutorialTarget = $derived(tutorialStep && {
-    controls: plotControls,
     reviews: reviewsSection,
     playtime: playtimeSection,
     sentiment: sentimentSection,
     filters: filtersSection
   }[tutorialStep.focus]);
   $effect(() => {
-    if (navigationReady && tutorialTarget) return centerTutorialTarget(tutorialTarget, tutorialInset);
+    if (!navigationReady || !tutorialTarget) return;
+    if (tutorialStep?.focus === 'filters') {
+      tutorialTarget.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    return centerTutorialTarget(tutorialTarget, tutorialInset, filtersHeight);
   });
   let minimumReviews = $state(0);
   let minimumPrice = $state(0);
   let maximumPrice = $state(100);
+  let minimumPriceInput = $state<HTMLInputElement>();
+  let maximumPriceInput = $state<HTMLInputElement>();
+  let priceTrack = $state<HTMLDivElement>();
+  type PriceBound = 'minimum' | 'maximum';
+  let priceDrag: { pointerId: number; bound: PriceBound | null } | null = null;
   let selectedPoint = $state<SelectedPoint | null>(null);
   const plotModes: { value: ScatterPlotMode; label: string }[] = [
     { value: 'points', label: 'Points' },
@@ -44,6 +52,9 @@
   ];
   let plotMode = $state<ScatterPlotMode>('hexbin');
   const hexbinMode = $derived(plotMode === 'hexbin');
+  const hexbinAnalysis = $derived(analysisMode && hexbinMode);
+  const activeAnalysisChart = $derived(hexbinAnalysis ? tutorialStep?.focus : undefined);
+  const exampleGameIds = $derived(hexbinAnalysis ? tutorialStep?.exampleGameIds : undefined);
   const chartId = $props.id();
 
   const gap = 44;
@@ -168,6 +179,7 @@
       hoveredBin = null;
     };
     const onWheel = (event: WheelEvent) => {
+      if (hexbinAnalysis) return;
       const [px, py] = d3.pointer(event, node);
       if (!withinPlot(px, py) || event.deltaY === 0) return;
       event.preventDefault();
@@ -246,29 +258,67 @@
   const rangePoints = $derived(plotPoints.filter(({ game }) =>
     (game.app_id === explorationGame?.app_id || (meetsReviewThreshold(game) && game.price_no_sales >= minimumPrice && game.price_no_sales <= maximumPrice)) &&
     visibleInAllPlots(game)));
+  const comparisonGames = $derived(exampleGameIds?.flatMap((id) => {
+    const point = rangePoints.find(({ game }) => game.app_id === id);
+    return point ? [point.game] : [];
+  }) ?? []);
   function setMinimumReviews(value: number) {
     if (!Number.isFinite(value)) return;
     minimumReviews = Math.round(Math.max(0, Math.min(value, thresholdMax)));
-    reviewsZoom = null;
-    playtimeZoom = null;
-    sentimentZoom = null;
-    selectedPoint = null;
+    resetPlotZoom();
   }
   function setMaximumPrice(value: number) {
     if (!Number.isFinite(value)) return;
     maximumPrice = Math.round(Math.max(minimumPrice, Math.min(value, priceLimit)));
-    reviewsZoom = null;
-    playtimeZoom = null;
-    sentimentZoom = null;
-    selectedPoint = null;
+    resetPlotZoom();
   }
   function setMinimumPrice(value: number) {
     if (!Number.isFinite(value)) return;
     minimumPrice = Math.round(Math.max(0, Math.min(value, maximumPrice)));
-    reviewsZoom = null;
-    playtimeZoom = null;
-    sentimentZoom = null;
-    selectedPoint = null;
+    resetPlotZoom();
+  }
+  function resetPriceRange() {
+    minimumPrice = 0;
+    maximumPrice = priceLimit;
+    resetPlotZoom();
+  }
+  function priceAtPointer(event: PointerEvent) {
+    const track = priceTrack?.getBoundingClientRect();
+    if (!track?.width) return null;
+    return Math.round((event.clientX - track.left) / track.width * priceLimit);
+  }
+  function movePriceHandle(bound: PriceBound, price: number, focus = false) {
+    const lower = bound === 'minimum';
+    if (lower) setMinimumPrice(price);
+    else setMaximumPrice(price);
+    if (focus) (lower ? minimumPriceInput : maximumPriceInput)?.focus({ preventScroll: true });
+  }
+  function startPriceDrag(event: PointerEvent & { currentTarget: HTMLDivElement }) {
+    if (event.button !== 0 || priceDrag) return;
+    const price = priceAtPointer(event);
+    if (price === null) return;
+    // When the handles coincide, let the direction of the drag pick the handle.
+    const bound = minimumPrice === maximumPrice && price === minimumPrice
+      ? null : price < (minimumPrice + maximumPrice) / 2 ? 'minimum' : 'maximum';
+    priceDrag = { pointerId: event.pointerId, bound };
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (bound) movePriceHandle(bound, price, true);
+  }
+  function updatePriceDrag(event: PointerEvent) {
+    if (priceDrag?.pointerId !== event.pointerId) return;
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      endPriceDrag(event);
+      return;
+    }
+    const price = priceAtPointer(event);
+    if (price === null || (!priceDrag.bound && price === minimumPrice)) return;
+    const bound = priceDrag.bound ?? (price < minimumPrice ? 'minimum' : 'maximum');
+    movePriceHandle(bound, price, priceDrag.bound === null);
+    priceDrag.bound = bound;
+  }
+  function endPriceDrag(event: PointerEvent) {
+    if (priceDrag?.pointerId === event.pointerId) priceDrag = null;
   }
   const formatPlaytime = (minutes: number) => minutes >= 60 ? `${(minutes / 60).toFixed(1)}h` : `${minutes.toFixed(0)}m`;
   const formatReviews = d3.format('.2s');
@@ -289,12 +339,11 @@
   const isHighlighted = (game: SteamGame) => isSelected(game) || isFeatured(game);
   const selectPoint = (game: SteamGame, chart: SelectedPoint['chart']) => {
     selectedPoint = isSelected(game) && selectedPoint?.chart === chart ? null : { game, chart };
-    if (selectedPoint && chart === 'reviews') onTutorialAction?.('point');
   };
   const pointKeydown = (event: KeyboardEvent, game: SteamGame, chart: SelectedPoint['chart']) => {
     if (event.repeat) return;
-    // Let Space advance the tutorial once the point-selection prompt is complete.
-    const activateWithSpace = event.key === ' ' && (!tutorialStep || (tutorialStep.action === 'point' && chart === 'reviews'));
+    // Reserve Space for advancing the guide while it is active.
+    const activateWithSpace = event.key === ' ' && !tutorialStep;
     if (event.key === 'Enter' || activateWithSpace) {
       event.preventDefault();
       selectPoint(game, chart);
@@ -386,6 +435,11 @@
     playtime: (value) => `${(value / 60).toFixed(1)} hours`,
     sentiment: (value) => `${value.toFixed(1)}%`
   };
+  function comparisonValue(game: SteamGame, chart: Chart) {
+    if (chart === 'sentiment') return `${formatBinAverage.sentiment(positiveReviewPercent(game))} positive reviews`;
+    const value = chart === 'reviews' ? reviewCount(game) : game.avg_playtime_forever;
+    return `${priceLabel(game)} · ${formatBinAverage[chart](value)}`;
+  }
   const categoryTotals = $derived({
     indie: rangePoints.filter(({ game }) => isIndie(game)).length,
     nonIndie: rangePoints.filter(({ game }) => !isIndie(game)).length
@@ -417,7 +471,7 @@
     { indie: false, label: 'Non-indie', id: 'non-indie', color: '#0284c7' }
   ];
   type GameGroup = (typeof gameGroups)[number];
-  type CalloutAnchor = { x: number; y: number; name: string; color: string };
+  type CalloutAnchor = { x: number; y: number; name: string; color: string; emphasized?: boolean };
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
   function pointAnchors(points: ProjectedPoint[], group: GameGroup, merged: boolean): CalloutAnchor[] {
     return points.filter(({ game }) => isFeatured(game) && (merged || isIndie(game) === group.indie))
@@ -432,12 +486,20 @@
       }));
     }));
   }
+  function analysisBinAnchors(bins: Hexbin[], points: ProjectedPoint[], group: GameGroup, merged: boolean): CalloutAnchor[] {
+    const anchors = binAnchors(bins, group, merged);
+    if (!comparisonGames.length) return anchors;
+    // Use exact positions for the comparison while the other labels continue to identify bins.
+    const emphasized = points.filter(({ game }) => comparisonGames.includes(game) && (merged || isIndie(game) === group.indie))
+      .map(({ x, y, game }) => ({ x, y, name: game.name, color: color(game), emphasized: true }));
+    return [...emphasized, ...anchors.filter(({ name }) => !emphasized.some((anchor) => anchor.name === name))];
+  }
   function layoutCallouts(anchors: CalloutAnchor[]) {
     const labelHeight = 16;
     const verticalOffsets = Array.from({ length: 9 }, (_, i) => [-24 - i * 20, 9 + i * 20]).flat();
     const placed: { anchor: CalloutAnchor; x: number; y: number; width: number; lineX: number; lineY: number }[] = [];
-    for (const anchor of [...anchors].sort((a, b) => a.y - b.y || a.x - b.x)) {
-      const width = anchor.name.length * 7.2 + 4;
+    for (const anchor of [...anchors].sort((a, b) => Number(!!b.emphasized) - Number(!!a.emphasized) || a.y - b.y || a.x - b.x)) {
+      const width = anchor.name.length * (anchor.emphasized ? 8 : 7.2) + 4;
       // Try nearby positions first, leaving room for the other labels and dots.
       const leftEdges = [anchor.x - width / 2, ...[14, 36, 72, 120].flatMap((gap) => [anchor.x + gap, anchor.x - width - gap])];
       const candidates = verticalOffsets.flatMap((dy) =>
@@ -471,12 +533,15 @@
   }
 </script>
 
-{#snippet gameCallouts(anchors: CalloutAnchor[], showDots: boolean)}
+{#snippet gameCallouts(anchors: CalloutAnchor[], showDots: boolean, dimUnfocused = false)}
   <g class="featured-callouts" aria-hidden="true">
     {#each layoutCallouts(anchors) as { anchor, x, y, lineX, lineY } (anchor.name)}
-      <line x1={anchor.x} y1={anchor.y} x2={lineX} y2={lineY} stroke={anchor.color} />
-      {#if showDots}<circle class="callout-dot" cx={anchor.x} cy={anchor.y} r="4.5" fill={anchor.color} />{/if}
-      <text x={x + 2} y={y + 12}>{anchor.name}</text>
+      <g class:emphasized-callout={anchor.emphasized} class:muted-callout={dimUnfocused && !anchor.emphasized}>
+        <line x1={anchor.x} y1={anchor.y} x2={lineX} y2={lineY} stroke={anchor.color} />
+        {#if anchor.emphasized}<circle class="callout-halo" cx={anchor.x} cy={anchor.y} r="8" />{/if}
+        {#if showDots}<circle class="callout-dot" cx={anchor.x} cy={anchor.y} r={anchor.emphasized ? 5.5 : 4.5} fill={anchor.color} />{/if}
+        <text x={x + 2} y={y + 12}>{anchor.name}</text>
+      </g>
     {/each}
   </g>
 {/snippet}
@@ -488,11 +553,40 @@
   {/if}
 {/snippet}
 
-{#snippet hexbinPlot(bins: Hexbin[], id: string, group: GameGroup, chart: Chart, maxCount: number)}
+{#snippet analysisBand(scale: PlotAxis['scale'], limits: PlotDomain, axis: 'x' | 'y', kind: string)}
+  {@const [domainMin, domainMax] = scale.domain()}
+  {@const low = Math.max(limits[0], domainMin)}
+  {@const high = Math.min(limits[1], domainMax)}
+  {#if high > low}
+    <rect class={`analysis-band ${kind}`} x={axis === 'x' ? scale(low) : 0} y={axis === 'y' ? scale(high) : 0}
+      width={axis === 'x' ? scale(high) - scale(low) : plotWidth}
+      height={axis === 'y' ? scale(low) - scale(high) : plotHeight} />
+  {/if}
+{/snippet}
+
+{#snippet analysisBands(chart: Chart, group: GameGroup, merged: boolean)}
+  {#if activeAnalysisChart === chart && (!merged || group.indie)}
+    <!-- In a merged row, draw shared bands once beneath both sets of hexbins. -->
+    {#if chart === 'reviews'}
+      {@render analysisBand(reviewsX, [0, 20], 'x', 'price-band')}
+      {#if exampleGameIds}{@render analysisBand(reviewsY, [800_000, 900_000], 'y', 'comparison-band')}{/if}
+    {:else if chart === 'playtime'}
+      {#if group.indie}{@render analysisBand(playtimePriceX, [0, 20], 'x', 'price-band')}{/if}
+      {#if exampleGameIds}{@render analysisBand(playtimeY, [75 * 60, 90 * 60], 'y', 'comparison-band')}{/if}
+    {:else}
+      {@render analysisBand(sentimentY, [90, 100], 'y', 'rating-band')}
+      {@render analysisBand(reviewCountX, [1, 100], 'x', 'review-volume-band')}
+      {@render analysisBand(reviewCountX, [10_000, Infinity], 'x', 'review-volume-band')}
+    {/if}
+  {/if}
+{/snippet}
+
+{#snippet hexbinPlot(bins: Hexbin[], points: ProjectedPoint[], id: string, group: GameGroup, chart: Chart, maxCount: number)}
   {@const merged = mergedRows[chart]}
   {@const groupBins = bins.filter((bin) => group.indie ? bin.indie > 0 : bin.nonIndie > 0)}
   <defs><clipPath {id}><rect width={plotWidth} height={plotHeight} /></clipPath></defs>
   <g clip-path={`url(#${id})`}>
+    {@render analysisBands(chart, group, merged)}
     {#each animationBatches(groupBins, 24) as binBatch, batchIndex}
       <g class="falling-batch hexbin-falling-batch" style={`--fall-delay: ${batchIndex * 120}ms`}>
       {#each binBatch as bin}
@@ -518,7 +612,9 @@
     {/each}
   </g>
   {#if !merged || !group.indie}
-    {@render gameCallouts(binAnchors(bins, group, merged), true)}
+    {@const isActive = activeAnalysisChart === chart}
+    {@const anchors = isActive && exampleGameIds ? analysisBinAnchors(bins, points, group, merged) : binAnchors(bins, group, merged)}
+    {@render gameCallouts(anchors, true, isActive)}
   {/if}
   {#if hoveredBin?.chart === chart && bins.includes(hoveredBin.bin) && (merged ? !group.indie : group.indie === hoveredBin.indie)}
     {@const bin = hoveredBin.bin}
@@ -541,6 +637,47 @@
         {/each}
       {/if}
     </g>
+  {/if}
+{/snippet}
+
+{#snippet analysisShares(matches: (game: SteamGame) => boolean, minReviews = 1)}
+  {#each gameGroups as group (group.id)}
+    {@const eligible = rangePoints.filter(({ game }) => isIndie(game) === group.indie && reviewCount(game) >= minReviews)}
+    <span><strong>{group.label}</strong> {eligible.length ? d3.format('.1%')(eligible.filter(({ game }) => matches(game)).length / eligible.length) : 'No qualifying games'}</span>
+  {/each}
+{/snippet}
+
+{#snippet analysisKey(chart: Chart)}
+  {#if activeAnalysisChart === chart}
+    <div class="analysis-key">
+      <div class="analysis-regions">
+        {#if chart === 'reviews'}
+          <span class="analysis-key-label price-band">Below $20</span>
+          {@render analysisShares((game) => game.price_no_sales < 20)}
+          {#if exampleGameIds}<span class="analysis-key-label comparison-band">800K–900K reviews</span>{/if}
+        {:else if chart === 'playtime'}
+          <span class="analysis-key-label price-band">Indie games from $0 to $20</span>
+          {#if exampleGameIds}<span class="analysis-key-label comparison-band">75–90 hours average playtime</span>{/if}
+        {:else}
+          <span class="analysis-key-label rating-band">90%+ positive reviews</span>
+          <span>With 100+ reviews</span>
+          {@render analysisShares((game) => positiveReviewPercent(game) >= 90, 100)}
+        {/if}
+      </div>
+      {#if chart === 'sentiment'}
+        <div class="analysis-regions">
+          <span class="analysis-key-label review-volume-band">Under 100 reviews · wider spread</span>
+          <span class="analysis-key-label review-volume-band">10,000+ reviews · concentrated near high ratings</span>
+        </div>
+      {/if}
+      {#if comparisonGames.length}
+        <div class="analysis-regions">
+          {#each comparisonGames as game (game.app_id)}
+            <span><strong>{game.name}</strong> · {comparisonValue(game, chart)}</span>
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/if}
 {/snippet}
 
@@ -578,7 +715,7 @@
   </div>
 {/snippet}
 
-<section class="price-comparisons">
+<section class="price-comparisons" class:hexbin-analysis={hexbinAnalysis}>
   <div class="legend" aria-label="Point color legend">
     <span><i class="swatch indie"></i>Indie</span>
     <span><i class="swatch non-indie"></i>Non-indie</span>
@@ -587,27 +724,61 @@
 
   <p class="selection-help">All plots use the same games. Zooming, panning, and filtering any plot change which games are shown across all plots.</p>
   <p class="selection-help">{#if hexbinMode}Darker hexagons contain more games. Labeled dots mark hexagons with featured games. Hover over a hexagon for percentages and averages.{:else}Featured games are labeled. Click any point to compare that game across all plots.{/if}</p>
-  <p class="selection-help">Scroll to zoom, then hold the left mouse button and drag to pan. Both panels in the row move together.</p>
+  <p class="selection-help">
+    {#if hexbinAnalysis}Scrolling and wheel zoom are paused during Hexbin analysis.
+    {:else}Scroll to zoom, then hold the left mouse button and drag to pan. Both panels in the row move together.
+    {/if}
+  </p>
   {#if explorationGame && !exploredGame}
     <p role="status">The scatterplots need valid price and playtime values and at least one review to plot {explorationGame.name}.</p>
   {/if}
-  <div class="plot-controls" bind:this={plotControls}>
+  <div class="plot-controls">
     <button onclick={resetPlotZoom}>Reset all plots zoom</button>
     {#each plotModes as mode (mode.value)}
-      {@const prompted = tutorialStep?.action === mode.value}
-      <button
-        class:tutorial-control={prompted}
-        aria-pressed={plotMode === mode.value}
-        onclick={() => {
-          changePlotMode(mode.value);
-          onTutorialAction?.(mode.value);
-        }}
-        onkeydown={(event) => {
-          if (prompted && event.key === ' ') event.stopPropagation();
-        }}
-      >{mode.label}</button>
+      <button aria-pressed={plotMode === mode.value} onclick={() => changePlotMode(mode.value)}>{mode.label}</button>
     {/each}
   </div>
+  {#if plotPoints.length > 0}
+    <div class="scatter-filters" bind:this={filtersSection} bind:clientHeight={filtersHeight} role="group" aria-label="Scatterplot filters">
+      <div>
+        <div class="threshold-heading">
+          <label for={`${chartId}-minimum-reviews`}>Minimum review count</label>
+          <span aria-live="polite">{minimumReviews.toLocaleString()}</span>
+          <button type="button" onclick={() => setMinimumReviews(0)}>Reset reviews</button>
+        </div>
+        <input id={`${chartId}-minimum-reviews`} class="threshold-slider" type="range" min="0" max={thresholdMax} step="1"
+          value={minimumReviews} aria-valuetext={`At least ${minimumReviews.toLocaleString()} total reviews`}
+          oninput={(event) => setMinimumReviews(event.currentTarget.valueAsNumber)} />
+        <div class="threshold-endpoints"><span>0</span><span>{thresholdMax.toLocaleString()} reviews (75th percentile)</span></div>
+      </div>
+      <div>
+        <div class="threshold-heading">
+          <span class="filter-label" id={`${chartId}-price-range`}>Price range</span>
+          <span aria-live="polite">${minimumPrice}–${maximumPrice}</span>
+          <button type="button" onclick={resetPriceRange}>Reset price</button>
+        </div>
+        <div class="price-range" role="group" aria-labelledby={`${chartId}-price-range`}
+          onpointerdown={startPriceDrag} onpointermove={updatePriceDrag}
+          onpointerup={endPriceDrag} onpointercancel={endPriceDrag} onlostpointercapture={endPriceDrag}
+          style:--range-start={`${minimumPrice / priceLimit * 100}%`} style:--range-end={`${maximumPrice / priceLimit * 100}%`}>
+          <div class="price-track" bind:this={priceTrack}></div>
+          <input type="range" min="0" max={priceLimit} step="1" value={minimumPrice} bind:this={minimumPriceInput}
+            aria-label="Minimum price" aria-valuetext={`Minimum price $${minimumPrice}`}
+            oninput={(event) => {
+              setMinimumPrice(event.currentTarget.valueAsNumber);
+              event.currentTarget.valueAsNumber = minimumPrice;
+            }} />
+          <input type="range" min="0" max={priceLimit} step="1" value={maximumPrice} bind:this={maximumPriceInput}
+            aria-label="Maximum price" aria-valuetext={`Maximum price $${maximumPrice}`}
+            oninput={(event) => {
+              setMaximumPrice(event.currentTarget.valueAsNumber);
+              event.currentTarget.valueAsNumber = maximumPrice;
+            }} />
+        </div>
+        <div class="threshold-endpoints"><span>$0</span><span>${priceLimit}</span></div>
+      </div>
+    </div>
+  {/if}
   {#if selectedPoint}
     <div class="selection-info" role="status">
       <strong>{selectedPoint.game.name}</strong>
@@ -625,15 +796,13 @@
     <div class="charts">
       <section bind:this={reviewsSection} class="chart-row" aria-labelledby={`${chartId}-reviews-heading`}>
         <h3 id={`${chartId}-reviews-heading`}>Price vs. Review Count</h3>
+        {@render analysisKey('reviews')}
         <div class="chart-pair" class:merged={mergedRows.reviews}>
           {#each gameGroups as group (group.id)}
             {@const panelPoints = reviewPoints.filter(({ game }) => isIndie(game) === group.indie)}
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Price vs. Review Count, ${group.label}`}>
               <g use:plotNavigation={'reviews'} class:pan-enabled={reviewsZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
-                {#if analysisMode && tutorialStep?.focus === 'reviews'}
-                  <rect class="analysis-evidence-band" x={reviewsX(0)} y="0" width={reviewsX(20) - reviewsX(0)} height={plotHeight} rx="4" />
-                {/if}
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <g class="panel-axes">
                   {#each reviewTicks as tick}
@@ -646,7 +815,7 @@
                   {/each}
                 </g>
                 {#if hexbinMode}
-                  {@render hexbinPlot(reviewHexbins, `${chartId}-reviews-${group.id}-hexbin`, group, 'reviews', reviewBinMax)}
+                  {@render hexbinPlot(reviewHexbins, reviewPositions, `${chartId}-reviews-${group.id}-hexbin`, group, 'reviews', reviewBinMax)}
                   {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
                     <circle class="exploration-ring" cx={reviewsX(explorationGame.price_no_sales)} cy={reviewsY(reviewCount(explorationGame))} r="10" aria-hidden="true" />
                   {/if}
@@ -658,7 +827,7 @@
                       class:exploration-point={isExploration(point.game)}
                       cx={reviewsX(point.game.price_no_sales)}
                       cy={reviewsY(reviewCount(point.game))}
-                      r={isHighlighted(point.game) ? 4 : 2.5}
+                      r="3.5"
                       fill={color(point.game)}
                       opacity={isHighlighted(point.game) ? 1 : selectedPoint ? 0.12 : 0.75}
                       stroke={isHighlighted(point.game) ? '#172033' : 'white'}
@@ -703,15 +872,13 @@
 
       <section bind:this={playtimeSection} class="chart-row" aria-labelledby={`${chartId}-playtime-heading`}>
         <h3 id={`${chartId}-playtime-heading`}>Price vs. Playtime</h3>
+        {@render analysisKey('playtime')}
         <div class="chart-pair" class:merged={mergedRows.playtime}>
           {#each gameGroups as group (group.id)}
             {@const panelPoints = playtimePoints.filter(({ game }) => isIndie(game) === group.indie)}
             <svg class:non-indie={!group.indie} viewBox={`0 0 ${panelWidth} ${height}`} role="img" aria-label={`Price vs. Playtime, ${group.label}`}>
               <g use:plotNavigation={'playtime'} class:pan-enabled={playtimeZoom !== null} transform={`translate(${margin.left} ${margin.top})`}>
                 <text class="chart-title panel-heading" x={plotWidth / 2} y={-14} text-anchor="middle" fill={group.color}>{group.label}</text>
-                {#if analysisMode && tutorialStep?.focus === 'playtime'}
-                  <rect class="analysis-evidence-band" x={playtimePriceX(0)} y="0" width={playtimePriceX(20) - playtimePriceX(0)} height={plotHeight} rx="4" />
-                {/if}
                 <rect class="zoom-target" width={plotWidth} height={plotHeight} fill="transparent" />
                 <g class="panel-axes">
                   {#each playtimeTicks as tick}
@@ -724,7 +891,7 @@
                   {/each}
                 </g>
                 {#if hexbinMode}
-                  {@render hexbinPlot(playtimeHexbins, `${chartId}-playtime-${group.id}-hexbin`, group, 'playtime', playtimeBinMax)}
+                  {@render hexbinPlot(playtimeHexbins, playtimePositions, `${chartId}-playtime-${group.id}-hexbin`, group, 'playtime', playtimeBinMax)}
                   {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
                     <circle class="exploration-ring" cx={playtimePriceX(explorationGame.price_no_sales)} cy={playtimeY(explorationGame.avg_playtime_forever)} r="10" aria-hidden="true" />
                   {/if}
@@ -736,7 +903,7 @@
                       class:exploration-point={isExploration(point.game)}
                       cx={playtimePriceX(point.game.price_no_sales)}
                       cy={playtimeY(point.game.avg_playtime_forever)}
-                      r={isHighlighted(point.game) ? 4 : 2.5}
+                      r="3.5"
                       fill={color(point.game)}
                       opacity={isHighlighted(point.game) ? 1 : selectedPoint ? 0.12 : 0.75}
                       stroke={isHighlighted(point.game) ? '#172033' : 'white'}
@@ -781,6 +948,7 @@
 
       <section bind:this={sentimentSection} class="chart-row" aria-labelledby={`${chartId}-sentiment-heading`}>
         <h3 id={`${chartId}-sentiment-heading`}>Review Count vs. Positive Reviews</h3>
+        {@render analysisKey('sentiment')}
         <div class="chart-pair" class:merged={mergedRows.sentiment}>
           {#each gameGroups as group (group.id)}
             {@const panelPoints = sentimentPoints.filter(({ game }) => isIndie(game) === group.indie)}
@@ -799,7 +967,7 @@
                   {/each}
                 </g>
                 {#if hexbinMode}
-                  {@render hexbinPlot(sentimentHexbins, `${chartId}-sentiment-${group.id}-hexbin`, group, 'sentiment', sentimentBinMax)}
+                  {@render hexbinPlot(sentimentHexbins, sentimentPositions, `${chartId}-sentiment-${group.id}-hexbin`, group, 'sentiment', sentimentBinMax)}
                   {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
                     <circle class="exploration-ring" cx={reviewCountX(reviewCount(explorationGame))} cy={sentimentY(positiveReviewPercent(explorationGame))} r="10" aria-hidden="true" />
                   {/if}
@@ -811,7 +979,7 @@
                       class:exploration-point={isExploration(point.game)}
                       cx={reviewCountX(reviewCount(point.game))}
                       cy={sentimentY(positiveReviewPercent(point.game))}
-                      r={isHighlighted(point.game) ? 4 : 2.5}
+                      r="3.5"
                       fill={color(point.game)}
                       opacity={isHighlighted(point.game) ? 1 : selectedPoint ? 0.12 : 0.75}
                       stroke={isHighlighted(point.game) ? '#172033' : 'white'}
@@ -854,41 +1022,18 @@
         {@render mergeControls('sentiment', sentimentBinMax)}
       </section>
     </div>
-    <div class="review-threshold" bind:this={filtersSection}>
-      <div class="threshold-heading">
-        <label for="minimum-reviews">Minimum review count</label>
-        <span aria-live="polite">At least {minimumReviews.toLocaleString()} reviews &middot; {rangePoints.length.toLocaleString()} matching games</span>
-        <button onclick={() => setMinimumReviews(0)}>Reset threshold</button>
-      </div>
-      <p>Move the slider to show games with at least this many total reviews across all three plots. The slider ends at the third quartile (75th percentile) of the sampled games' review counts.</p>
-      <input id="minimum-reviews" class="threshold-slider" type="range" min="0" max={thresholdMax} step="1"
-        value={minimumReviews} aria-valuetext={`At least ${minimumReviews.toLocaleString()} total reviews`}
-        oninput={(event) => setMinimumReviews(event.currentTarget.valueAsNumber)} />
-      <div class="threshold-endpoints"><span>0</span><span>{thresholdMax.toLocaleString()} reviews (Q3)</span></div>
-      <div class="price-threshold">
-        <div class="threshold-heading">
-          <span><label for="minimum-price">Price range</label></span>
-          <span aria-live="polite">${minimumPrice.toFixed(0)}–${maximumPrice.toFixed(0)} &middot; {rangePoints.length.toLocaleString()} matching games</span>
-          <button onclick={() => { setMinimumPrice(0); setMaximumPrice(priceLimit); }}>Reset price</button>
-        </div>
-        <p>Set the minimum and maximum prices to show games within this range across all three plots.</p>
-        <input id="minimum-price" class="threshold-slider" type="range" min="0" max={priceLimit} step="1"
-          value={minimumPrice} aria-label="Minimum price" aria-valuetext={`Minimum price $${minimumPrice.toFixed(0)}`}
-          oninput={(event) => setMinimumPrice(event.currentTarget.valueAsNumber)} />
-        <input id="maximum-price" class="threshold-slider" type="range" min="0" max={priceLimit} step="1"
-          value={maximumPrice} aria-label="Maximum price" aria-valuetext={`Maximum price $${maximumPrice.toFixed(0)}`}
-          oninput={(event) => setMaximumPrice(event.currentTarget.valueAsNumber)} />
-        <div class="threshold-endpoints"><span>$0 minimum</span><span>${priceLimit} maximum</span></div>
-      </div>
-    </div>
   {/if}
 </section>
 
 <style>
+  :global(html:has(.hexbin-analysis)) {
+    overflow-y: hidden;
+    overscroll-behavior-y: none;
+  }
+
   .plot-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
   .plot-controls button { padding: 6px 12px; border: 1px solid #94a3b8; border-radius: 5px; background: white; color: #243247; font: inherit; cursor: pointer; }
   .plot-controls button:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
-  .plot-controls button.tutorial-control { outline: 2px solid #1e3a8a; outline-offset: 3px; }
 
   .grid-line, .tick-label { pointer-events: none; }
   .hexbin-falling-batch { animation-duration: 720ms; }
@@ -915,16 +1060,70 @@
   .selection-info button { margin-left: auto; cursor: pointer; padding: 5px 10px; }
   .price-comparisons { min-width: 0; }
   .legend span { display: inline-flex; align-items: center; gap: 0.3rem; color: #243247; font-size: 0.78rem; white-space: nowrap; }
-  .review-threshold { margin-top: 16px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
+  .scatter-filters {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 1.25rem;
+    margin: 12px 0;
+    padding: 8px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+  }
   .threshold-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .threshold-heading label { font-weight: 700; }
-  .threshold-heading span, .review-threshold p, .threshold-endpoints { font-size: 0.75rem; color: #475569; }
+  .threshold-heading label, .filter-label { font-weight: 700; }
+  .threshold-heading, .threshold-endpoints { font-size: 0.75rem; color: #475569; }
   .threshold-heading button { margin-left: auto; padding: 3px 8px; border: 1px solid #94a3b8; border-radius: 4px; background: white; cursor: pointer; font-size: 0.75rem; }
-  .review-threshold p { margin: 4px 0; }
-  .threshold-slider { width: 100%; height: 1rem; margin: 4px 0; accent-color: #0284c7; cursor: pointer; }
+  .threshold-slider { display: block; width: 100%; height: 1.5rem; margin: 0; accent-color: #0284c7; cursor: pointer; }
   .threshold-slider:focus-visible { outline: 2px solid #0284c7; outline-offset: 4px; }
   .threshold-endpoints { display: flex; justify-content: space-between; }
-  .price-threshold { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+  .price-range { --thumb-diameter: 18px; position: relative; height: 1.5rem; touch-action: none; cursor: grab; }
+  .price-range:active { cursor: grabbing; }
+  .price-track { position: absolute; inset: 0 calc(var(--thumb-diameter) / 2); pointer-events: none; }
+  .price-track::before {
+    content: '';
+    position: absolute;
+    inset: calc(50% - 2px) 0 auto;
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right, #cbd5e1 0 var(--range-start), #0284c7 var(--range-start) var(--range-end), #cbd5e1 var(--range-end) 100%);
+  }
+  .price-range input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    appearance: none;
+    background: transparent;
+    pointer-events: none;
+  }
+  .price-range input:focus-visible { z-index: 1; }
+  .price-range input::-webkit-slider-runnable-track { background: transparent; }
+  .price-range input::-moz-range-track { background: transparent; }
+  .price-range input::-webkit-slider-thumb {
+    width: var(--thumb-diameter);
+    height: var(--thumb-diameter);
+    border: 2px solid #0369a1;
+    border-radius: 50%;
+    appearance: none;
+    background: #fff;
+  }
+  .price-range input::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb-diameter);
+    height: var(--thumb-diameter);
+    border: 2px solid #0369a1;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .price-range input:focus-visible { outline: 2px solid #0284c7; outline-offset: 2px; }
+  @media (max-width: 650px) {
+    .scatter-filters { grid-template-columns: 1fr; }
+  }
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 0.75rem 0 0.25rem; }
   .swatch { width: 0.7rem; height: 0.7rem; border-radius: 50%; }
   .swatch.indie { background: #ea580c; }
@@ -932,7 +1131,14 @@
   .point-count { margin-left: auto; color: #64748b !important; }
   .charts { display: grid; gap: 24px; }
   .chart-row { min-width: 0; }
-  .analysis-evidence-band { fill: #fef3c7; stroke: #f59e0b; stroke-width: 2; opacity: 0.72; pointer-events: none; }
+  .analysis-key { display: grid; gap: 4px; margin-top: 6px; font-size: 0.78rem; text-align: center; }
+  .analysis-regions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 12px; }
+  .analysis-key-label { padding: 1px 5px; border: 1px solid var(--band-stroke); border-radius: 3px; background: var(--band-fill); }
+  .analysis-band { fill: var(--band-fill); stroke: var(--band-stroke); stroke-width: 1; pointer-events: none; }
+  .price-band { --band-fill: #47556912; --band-stroke: #64748b99; }
+  .comparison-band, .rating-band { --band-fill: #6d28d91a; --band-stroke: #6d28d9a6; }
+  .review-volume-band { --band-fill: transparent; --band-stroke: #47556999; }
+  .analysis-band:is(.comparison-band, .rating-band, .review-volume-band) { stroke-dasharray: 4 3; }
   .chart-row h3 { margin: 12px 0 0; color: #243247; font-size: 1rem; text-align: center; }
   .chart-pair { display: grid; grid-template-columns: repeat(2, minmax(280px, 1fr)); column-gap: 12px; overflow-x: auto; }
   .chart-pair:has(.tooltip) { overflow: visible; }
@@ -965,10 +1171,13 @@
   .tick-label { fill: #64748b; font-size: 10px; }
   .axis-label { fill: #243247; font-size: 11px; }
   .tooltip { pointer-events: none; }
-  .featured-callouts, .featured-callouts circle.callout-dot { pointer-events: none; }
+  .featured-callouts, .featured-callouts circle:is(.callout-dot, .callout-halo) { pointer-events: none; }
   .featured-callouts line { stroke-width: 1.5; }
   .featured-callouts circle { stroke: white; stroke-width: 1; }
   .featured-callouts text { font: 600 12px system-ui, sans-serif; fill: #172033; paint-order: stroke; stroke: white; stroke-width: 3; stroke-linejoin: round; }
+  .featured-callouts .callout-halo { fill: white; fill-opacity: 0.9; stroke: #172033; stroke-width: 1.5; }
+  .emphasized-callout text { font-size: 13px; font-weight: 700; }
+  .muted-callout { opacity: 0.37; }
   .tooltip rect { fill: #d1d5db; stroke: #94a3b8; stroke-width: 1; }
   .tooltip text { fill: #172033; font-size: 11px; }
   .tooltip text:first-of-type { font-weight: 700; }

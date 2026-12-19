@@ -10,11 +10,12 @@ type ChartGuide<Step> = {
 };
 
 export type ScatterPlotMode = 'points' | 'hexbin';
+export const ownershipMetricLabel = 'Percent of Estimated Owners';
 
 export type ScatterTutorialStep = ChartTutorialStep<
-  'controls' | 'reviews' | 'playtime' | 'sentiment' | 'filters',
-  ScatterPlotMode | 'point'
-> & { plotMode?: ScatterPlotMode; resetView?: boolean };
+  'reviews' | 'playtime' | 'sentiment' | 'filters',
+  never
+> & { plotMode?: ScatterPlotMode; resetView?: boolean; exampleGameIds?: readonly number[]; takeaway?: string };
 
 export type HeatmapTutorialStep = ChartTutorialStep<
   'controls' | 'heatmaps' | 'cell' | 'featured' | 'merge',
@@ -27,52 +28,59 @@ const scatterTutorial: ScatterTutorialStep[] = [
     message: 'Orange marks indie games and blue marks non-indie games. In Hexbin view, each hexagon groups nearby games. Darker hexagons contain more games. Hover over one to see the share of each group it contains.'
   },
   {
-    focus: 'controls',
-    action: 'points',
-    message: 'Choose Points to see the individual games. Look for labeled titles like Stardew Valley and Cyberpunk 2077.'
-  },
-  {
-    focus: 'reviews',
-    action: 'point',
-    plotMode: 'points',
-    message: 'Select a point in Price vs. Review Count.'
-  },
-  {
-    focus: 'reviews',
-    message: 'Selecting a point highlights the same game across all three plots. The tooltip shows its values for the plot you clicked.'
-  },
-  {
-    focus: 'controls',
-    action: 'hexbin',
-    message: 'Choose Hexbin to group nearby games again. We’ll use this view to compare patterns across all three plots.'
-  },
-  {
     focus: 'reviews',
     plotMode: 'hexbin',
     message: 'The review count axes use a log scale, so equal distances represent equal multiples. Scroll over a panel to zoom, then hold the left mouse button and drag to pan. Reset all plots zoom restores the full view.'
   },
   {
     focus: 'filters',
-    message: 'Use the review count and price sliders to filter all three plots at once.'
+    message: 'Use the filters at the top to set a minimum review count and drag the two handles to choose a price range. Both filters apply to all three plots.'
+  },
+  {
+    focus: 'filters',
+    message: 'If you want to explore individual games, use the Points button above the plots.'
   }
 ];
+
+const priceComparisonGameIds = [413150, 1091500]; // Stardew Valley, Cyberpunk 2077
 
 const scatterAnalysis: ScatterTutorialStep[] = [
   {
     focus: 'reviews',
     plotMode: 'hexbin',
     resetView: true,
-    message: 'Indie games cluster at lower prices, yet some attract as many reviews as more expensive non-indie titles. Review counts vary widely in both groups, so price alone tells us little about how much feedback a game receives.'
+    message: 'Indie games are more concentrated below $20, where both groups show a wide spread in review counts.',
+    takeaway: 'That spread shows how lower-priced games can draw as many reviews as expensive ones.'
+  },
+  {
+    focus: 'reviews',
+    plotMode: 'hexbin',
+    exampleGameIds: priceComparisonGameIds,
+    message: 'Stardew Valley and Cyberpunk 2077 both drew over 800,000 reviews. Stardew Valley did so at about a quarter of the price.'
   },
   {
     focus: 'playtime',
     plotMode: 'hexbin',
-    message: 'Lower-priced games in both groups can match the average playtime of expensive titles. Indie games span a wide range of average playtimes even at the lower end of the price scale.'
+    message: 'Among indie games under $20, average playtime ranges from a few hours to well over 100.',
+    takeaway: 'So a lower-priced game can match a pricier one in average playtime.'
+  },
+  {
+    focus: 'playtime',
+    plotMode: 'hexbin',
+    exampleGameIds: priceComparisonGameIds,
+    message: 'Stardew Valley averages about 81 hours and Cyberpunk 2077 about 83 hours, putting both in the same playtime band.'
   },
   {
     focus: 'sentiment',
     plotMode: 'hexbin',
-    message: 'Both groups have highly rated games. Titles with more reviews tend to cluster toward higher positive-review percentages. Indie games can compete with non-indie games on sentiment, even though they tend to have lower prices.'
+    message: 'Ratings vary widely below 100 reviews. At 10,000 or more, games in both panels tend to cluster near the top.',
+    takeaway: 'Both indie and non-indie games can earn high ratings from thousands of players.'
+  },
+  {
+    focus: 'sentiment',
+    plotMode: 'hexbin',
+    exampleGameIds: [1145360, 1593500], // Hades, God of War
+    message: 'Hades and God of War each drew thousands of reviews and earned over 90% positive ratings.'
   }
 ];
 
@@ -113,7 +121,7 @@ const heatmapTutorial: HeatmapTutorialStep[] = [
   {
     focus: 'heatmaps',
     metric: 'sales',
-    message: 'Ownership share shows how a genre’s estimated owners are distributed across price ranges. It uses the midpoint of each game’s reported ownership range and includes free games.'
+    message: `${ownershipMetricLabel} shows how estimated owners in each genre are split among price ranges. It uses the midpoint of each game’s reported ownership range and includes free games.`
   }
 ];
 
@@ -138,11 +146,11 @@ const heatmapAnalysis: HeatmapTutorialStep[] = [
 export const scatterGuide: ChartGuide<ScatterTutorialStep> = { tutorial: scatterTutorial, analysis: scatterAnalysis };
 export const heatmapGuide: ChartGuide<HeatmapTutorialStep> = { tutorial: heatmapTutorial, analysis: heatmapAnalysis };
 
-export function centerTutorialTarget(target: HTMLElement, inset: number) {
+export function centerTutorialTarget(target: HTMLElement, inset: number, topInset = 0) {
   const frame = requestAnimationFrame(() => {
     const rect = target.getBoundingClientRect();
-    const availableHeight = Math.max(100, window.innerHeight - inset);
-    const top = Math.max(0, window.scrollY + rect.top - Math.max(0, (availableHeight - rect.height) / 2));
+    const availableHeight = Math.max(100, window.innerHeight - inset - topInset);
+    const top = Math.max(0, window.scrollY + rect.top - topInset - Math.max(0, (availableHeight - rect.height) / 2));
     window.scrollTo({
       top,
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
