@@ -1182,7 +1182,7 @@
               (((activeVisualization === 0 || activeVisualization === 2) && visualizationMessageIndex === 3) ||
                 (activeVisualization === 4 && visualizationMessageIndex === 4) ||
                 (activeVisualization === 5 && visualizationMessageIndex === 3) ||
-                ((activeVisualization !== 0 && activeVisualization !== 2 && activeVisualization !== 4 && activeVisualization !== 5) && visualizationMessageIndex === 2))}
+                ((activeVisualization !== 0 && activeVisualization !== 2 && activeVisualization !== 4 && activeVisualization !== 5 && activeVisualization !== 6) && visualizationMessageIndex === 2))}
               <span>
                 Once you're done looking, press <kbd>Space</kbd> to return.
               </span>
