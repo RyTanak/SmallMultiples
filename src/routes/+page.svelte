@@ -130,6 +130,7 @@
   let highestInteractedNpc = $state(-1);
   let explorationVisualization = $state(0);
   let explorationQuery = $state("");
+  let explorationSuggestionsVisible = $state(false);
   let explorationGame = $state<SteamGame | null>(null);
   let explorationSearchError = $state("");
   let explorationSearchNotice = $state("");
@@ -317,7 +318,7 @@
       "Game glyphs message 3.",
     ],
   ];
-  const PLAYER_SPEED = 280;
+  const PLAYER_SPEED = 336;
   const WORLD_TRACK_WIDTH = 7000;
   const groundTileCount = Math.ceil(WORLD_TRACK_WIDTH / 48) + 1;
   const WORLD_MAX_POSITION = 3480;
@@ -411,6 +412,7 @@
     },
   );
   const COLLISION_DISTANCE = 52;
+  const NPC_INTERACTION_DISTANCE = 200;
   const npcPositions = $derived(
     baseNpcPositions.map((position) => position + worldOffset),
   );
@@ -620,6 +622,27 @@
     }
     return previous[second.length];
   };
+  const explorationSuggestions = $derived.by(() => {
+    const normalizedQuery = normalizeExplorationTitle(explorationQuery);
+    if (normalizedQuery.length < 2) return [];
+    return games
+      .filter((game) => normalizeExplorationTitle(game.name).includes(normalizedQuery))
+      .sort((first, second) => {
+        const secondReviewCount = second.positive_reviews + second.negative_reviews;
+        const firstReviewCount = first.positive_reviews + first.negative_reviews;
+        return secondReviewCount - firstReviewCount || first.name.localeCompare(second.name);
+      })
+      .slice(0, 8);
+  });
+
+  const selectExplorationSuggestion = (game: SteamGame) => {
+    explorationQuery = game.name;
+    explorationGame = game;
+    explorationSearchError = "";
+    explorationSearchNotice = "";
+    explorationSuggestionsVisible = false;
+  };
+
   const closestExplorationGame = (query: string) => {
     const normalizedQuery = normalizeExplorationTitle(query);
     if (!normalizedQuery) return null;
@@ -648,6 +671,7 @@
 
   const findExplorationGame = (event: SubmitEvent) => {
     event.preventDefault();
+    explorationSuggestionsVisible = false;
     const query = explorationQuery.trim();
     const normalizedQuery = normalizeExplorationTitle(query);
     const exactMatch = normalizedQuery
@@ -905,7 +929,7 @@
 
       const nearbyNpc = npcPositions.findIndex(
         (npcPosition) =>
-          Math.abs(npcPosition - playerPosition) <= COLLISION_DISTANCE,
+          Math.abs(npcPosition - playerPosition) <= NPC_INTERACTION_DISTANCE,
       );
       if (key === "e") {
         if (nearbyNpc !== -1) {
@@ -1305,14 +1329,38 @@
       <form class="exploration-search" onsubmit={findExplorationGame}>
         <label for="exploration-game">Game title</label>
         <div class="exploration-search-row">
-          <input
-            id="exploration-game"
-            type="search"
-            bind:value={explorationQuery}
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="Enter an exact game title"
-          />
+          <div class="exploration-search-input-wrap">
+            <input
+              id="exploration-game"
+              type="search"
+              bind:value={explorationQuery}
+              oninput={() => (explorationSuggestionsVisible = true)}
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Enter an exact game title"
+              aria-controls="exploration-suggestions"
+              aria-autocomplete="list"
+            />
+            {#if explorationSuggestionsVisible && explorationSuggestions.length > 0}
+              <div
+                id="exploration-suggestions"
+                class="exploration-suggestions"
+                role="listbox"
+                aria-label="Game title suggestions"
+              >
+                {#each explorationSuggestions as game (game.app_id)}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected="false"
+                    onclick={() => selectExplorationSuggestion(game)}
+                  >
+                    {game.name}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
           <button type="submit">Find game</button>
         </div>
         {#if explorationSearchError}<p class="exploration-error" role="alert">
@@ -1479,7 +1527,7 @@
               src={npcSprites[index].src}
               alt={`${npcSprites[index].name} NPC`}
             />
-            {#if Math.abs(position - playerPosition) <= COLLISION_DISTANCE}
+            {#if Math.abs(position - playerPosition) <= NPC_INTERACTION_DISTANCE}
               <div
                 class="npc-prompt"
                 bind:this={worldSpeechBubble}
@@ -1735,8 +1783,7 @@
     color: #64748b;
     font-size: 0.875rem;
   }
-
-  .visualization-heading p {
+.visualization-heading p {
     color: #64748b;
     font-size: 0.875rem;
   }
@@ -2250,6 +2297,48 @@
     color: #334155;
     font-weight: 700;
   }
+  .exploration-search-input-wrap {
+    position: relative;
+    min-width: 0;
+    flex: 1;
+  }
+  .exploration-search-input-wrap input {
+    width: 100%;
+  }
+  .exploration-suggestions {
+    position: absolute;
+    z-index: 4;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    left: 0;
+    display: grid;
+    max-height: 16rem;
+    overflow-y: auto;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.4rem;
+    background: #fff;
+    box-shadow: 0 0.35rem 0.8rem #0f172a33;
+  }
+  .exploration-suggestions button {
+    padding: 0.55rem 0.7rem;
+    border: 0;
+    border-bottom: 1px solid #e2e8f0;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .exploration-suggestions button:last-child {
+    border-bottom: 0;
+  }
+  .exploration-suggestions button:hover,
+  .exploration-suggestions button:focus-visible {
+    background: #ffedd5;
+    color: #c2410c;
+    outline: none;
+  }
+
   .exploration-search-row {
     display: flex;
     gap: 0.5rem;
@@ -2455,6 +2544,8 @@
     z-index: 10;
     margin: 0;
     transform: translateX(-50%);
+    font-size: clamp(0.9rem, 1.1vw, 1.2rem);
+    line-height: 1.35;
   }
 
   .visualization-dialogue-copy {

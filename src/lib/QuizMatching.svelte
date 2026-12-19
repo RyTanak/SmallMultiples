@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { createHandTracker, type HandTrackingStatus } from "$lib/handTracking";
+  import { createHandTracker, type Handedness, type HandTrackingStatus } from "$lib/handTracking";
 
   export type QuizOption = { id: string; label: string };
   export type QuizQuestion = {
@@ -25,9 +25,11 @@
   let cameraStatus = $state<HandTrackingStatus>("loading");
   let cameraMessage = $state("Loading camera and hand tracking.");
   let cursor = $state<Point | null>(null);
+  let leftCursor = $state<Point | null>(null);
   let selected = $state<SelectedItem | null>(null);
   let links = $state<Link[]>([]);
   let hoveredItem = $state<string | null>(null);
+  let hoveredItems = $state<Record<Handedness, string | null>>({ left: null, right: null });
   let hoveredLine = $state<string | null>(null);
   let resultByQuestion = $state<Record<string, "correct" | "incorrect">>({});
   let resultMessage = $state("");
@@ -36,6 +38,8 @@
   let pendingLine = $state<{ start: Point; end: Point } | null>(null);
   let itemRefs = $state<Record<string, HTMLElement | undefined>>({});
   let tracker: ReturnType<typeof createHandTracker> | null = null;
+  let pendingQuestionPinch = $state<{ id: string; time: number } | null>(null);
+  let pendingAnswerPinch = $state<{ id: string; time: number } | null>(null);
 
   const canUseFallback = $derived(cameraStatus === "denied" || cameraStatus === "error");
   const canMatch = $derived(cameraStatus === "tracking" || canUseFallback);
@@ -56,7 +60,10 @@
   function setStatus(status: HandTrackingStatus, message: string) {
     cameraStatus = status;
     cameraMessage = message;
-    if (status === "error" || status === "denied") cursor = null;
+    if (status === "error" || status === "denied") {
+      cursor = null;
+      leftCursor = null;
+    }
   }
 
   function setRef(key: string, element: HTMLElement | null) {
@@ -166,16 +173,28 @@
     return element?.closest<HTMLElement>("[data-quiz-line]")?.dataset.quizLine ?? null;
   }
 
-  function updateCursor(point: Point | null) {
-    cursor = point;
-    if (!point) {
+  function isHandHoverTarget(hand: Handedness, item: { kind: "question" | "answer"; id: string } | null) {
+    if (!item) return false;
+    return hand === "left" ? item.kind === "question" : item.kind === "answer";
+  }
+
+  function updateCursor(hand: Handedness, point: Point | null) {
+    if (hand === "left") leftCursor = point;
+    else cursor = point;
+    const item = point ? itemFromPoint(point) : null;
+    const hoverTarget = isHandHoverTarget(hand, item) ? item : null;
+    hoveredItems = { ...hoveredItems, [hand]: hoverTarget ? itemKey(hoverTarget.kind, hoverTarget.id) : null };
+    const activeCursor = cursor ?? leftCursor;
+    if (!activeCursor) {
       hoveredItem = null;
       hoveredLine = null;
       return;
     }
-    const item = itemFromPoint(point);
-    hoveredItem = item ? itemKey(item.kind, item.id) : null;
-    hoveredLine = item ? null : lineFromPoint(point);
+    const activeItem = itemFromPoint(activeCursor);
+    const activeHand = cursor ? "right" : "left";
+    const activeHoverTarget = isHandHoverTarget(activeHand, activeItem) ? activeItem : null;
+    hoveredItem = activeHoverTarget ? itemKey(activeHoverTarget.kind, activeHoverTarget.id) : null;
+    hoveredLine = activeHoverTarget ? null : lineFromPoint(activeCursor);
     void tick().then(updateGeometry);
   }
 
@@ -187,17 +206,25 @@
     void tick().then(updateGeometry);
   }
 
-  function tapAt(point: Point) {
+  function handleHandPinch(hand: Handedness, point: Point) {
     if (!canMatch) return;
-    const lineId = lineFromPoint(point);
-    if (lineId) {
-      cutLine(lineId);
-      return;
-    }
     const item = itemFromPoint(point);
-    if (item) activateItem(item.kind, item.id);
+    if (!item) return;
+    const selectionTime = performance.now();
+    if (item.kind === "question") {
+      pendingQuestionPinch = { id: item.id, time: selectionTime };
+    } else {
+      pendingAnswerPinch = { id: item.id, time: selectionTime };
+    }
+    if (pendingQuestionPinch && pendingAnswerPinch) {
+      const question = questionById(pendingQuestionPinch.id);
+      if (question?.correctAnswerId === pendingAnswerPinch.id) {
+        connect(pendingQuestionPinch.id, pendingAnswerPinch.id);
+      }
+      pendingQuestionPinch = null;
+      pendingAnswerPinch = null;
+    }
   }
-
   function handleItemKeydown(event: KeyboardEvent, kind: "question" | "answer", id: string) {
     if (event.key !== " ") return;
     event.preventDefault();
@@ -232,7 +259,7 @@
     tracker = createHandTracker(video, processingCanvas, board, {
       onStatus: setStatus,
       onCursor: updateCursor,
-      onTap: tapAt,
+      onPinch: handleHandPinch,
     });
     tracker.start().catch(() => undefined);
     const resizeObserver = new ResizeObserver(() => updateGeometry());
@@ -315,7 +342,10 @@
         <button
           class="matching-item"
           class:hovered={hoveredItem === key}
+          class:left-hovered={hoveredItems.left === key}
+          class:right-hovered={hoveredItems.right === key}
           class:selected={selected?.kind === "question" && selected.id === question.id}
+          class:camera-selected={pendingQuestionPinch?.id === question.id}
           class:connected={links.some((link) => link.questionId === question.id)}
           class:correct={resultByQuestion[question.id] === "correct"}
           class:incorrect={resultByQuestion[question.id] === "incorrect"}
@@ -338,7 +368,10 @@
         <button
           class="matching-item"
           class:hovered={hoveredItem === key}
+          class:left-hovered={hoveredItems.left === key}
+          class:right-hovered={hoveredItems.right === key}
           class:selected={selected?.kind === "answer" && selected.id === answer.id}
+          class:camera-selected={pendingAnswerPinch?.id === answer.id}
           class:connected={links.some((link) => link.answerId === answer.id)}
           data-quiz-item={`answer:${answer.id}`}
           bind:this={itemRefs[key]}
@@ -357,8 +390,11 @@
     {/if}
   </div>
 
+  {#if leftCursor}
+    <span class="hand-cursor left-hand-cursor" style={`left: ${leftCursor.x}px; top: ${leftCursor.y}px;`} aria-hidden="true"></span>
+  {/if}
   {#if cursor}
-    <span class="hand-cursor" style={`left: ${cursor.x}px; top: ${cursor.y}px;`} aria-hidden="true"></span>
+    <span class="hand-cursor right-hand-cursor" style={`left: ${cursor.x}px; top: ${cursor.y}px;`} aria-hidden="true"></span>
   {/if}
 
   {#if resultMessage}
@@ -388,8 +424,10 @@
   .matching-item { width: 100%; min-height: 2.65rem; padding: .45rem .65rem; border: 2px solid #cbd5e1; border-radius: .5rem; background: #fff; color: #334155; font: inherit; font-size: .82rem; line-height: 1.18; text-align: left; cursor: not-allowed; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
   .matching-item:enabled { cursor: pointer; }
   .matching-item:hover, .matching-item.hovered, .matching-item.selected, .matching-item.connected { border-color: #f97316; background: #ffedd5; }
+  .matching-item.left-hovered { border-color: #f97316; background: #ffedd5; }
+  .matching-item.right-hovered { border-color: #2563eb; background: #dbeafe; }
   .questions-column .matching-item, .answers-column .matching-item { min-height: 4rem; }
-  .matching-item.selected { box-shadow: 0 0 0 .18rem #fdba7444; }
+  .matching-item.selected, .matching-item.camera-selected { border-width: .3rem; box-shadow: 0 0 0 .18rem #fdba7444; }
   .matching-item.correct { color: #15803d !important; }
   .matching-item.incorrect { border-color: #fca5a5; color: #b91c1c !important; }
   .connection-layer { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: auto; }
@@ -399,6 +437,8 @@
   .cut-line { stroke-dasharray: .55rem .4rem; }
   .line-hit-target:hover + line { opacity: .12; }
   .hand-cursor { position: absolute; z-index: 10; width: 2.2rem; height: 2.2rem; border: .2rem solid #f97316; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 .15rem #fff8; }
+  .left-hand-cursor { border-color: #f97316; }
+  .right-hand-cursor { border-color: #2563eb; }
   .cut-label { position: absolute; z-index: 11; padding: .2rem .35rem; border-radius: .25rem; background: #fff; color: #c2410c; font-size: .75rem; font-weight: 700; pointer-events: none; }
   .quiz-result-bubble { position: fixed; z-index: 18; left: clamp(1rem, 12vw, 10rem); bottom: 5.5rem; display: grid; gap: .35rem; width: min(30rem, 58vw); padding: 1rem 1.2rem; border: .2rem solid #475569; border-radius: 1rem; background: #fff; box-shadow: .35rem .35rem #000; color: #111827; font-size: .85rem; line-height: 1.5; }
   .quiz-result-bubble::after { content: ""; position: absolute; left: 2rem; bottom: -.85rem; border: .85rem solid transparent; border-top-color: #475569; border-bottom: 0; }

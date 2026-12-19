@@ -44,6 +44,7 @@
   const maxPrice = $derived(Math.max(30, d3.max(subset, (game) => game.price_no_sales) ?? 1));
   const maxPlaytime = $derived(Math.max(1, d3.max(subset, (game) => hours(game.median_playtime)) ?? 1));
   const maxReviews = $derived(Math.max(1, d3.max(subset, totalReviews) ?? MIN_TOTAL_REVIEWS));
+  const minReviews = $derived(Math.max(1, Math.min(MIN_TOTAL_REVIEWS, ...(explorationGame ? [totalReviews(explorationGame)] : []))));
   const priceScale = $derived(
     d3.scaleLinear().domain([0, maxPrice]).nice().range([innerHeight, 0])
   );
@@ -54,7 +55,7 @@
     d3.scalePoint<string>().domain(genreDomain).range([innerHeight, 0]).padding(0.4)
   );
   const reviewsScale = $derived(
-    d3.scaleLog().domain([Math.max(1, MIN_TOTAL_REVIEWS), maxReviews]).range([innerHeight, 0])
+    d3.scaleLog().domain([minReviews, maxReviews]).range([innerHeight, 0])
   );
   const sentimentScale = $derived(d3.scaleLinear().domain([0, 1]).range([innerHeight, 0]));
   const xScale = $derived(
@@ -73,7 +74,7 @@
       } else if (dimension === 'medianPlaytime') {
         bounds[dimension] = { min: 0, max: maxPlaytime };
       } else if (dimension === 'reviews') {
-        bounds[dimension] = { min: MIN_TOTAL_REVIEWS, max: maxReviews };
+        bounds[dimension] = { min: minReviews, max: maxReviews };
       } else {
         bounds[dimension] = { min: 0, max: 1 };
       }
@@ -121,7 +122,7 @@
   };
 
   const isWithinFilters = (game: SteamGame) =>
-    dimensions.every((dimension) => {
+    game.app_id === explorationGame?.app_id || dimensions.every((dimension) => {
       const value = filterValue(game, dimension);
       const range = rangeFilters[dimension];
       return value >= range.min && value <= range.max;
@@ -277,7 +278,7 @@
     <div>
       <h2>Popular games across price, playtime, and sentiment</h2>
       <p class="subtitle">
-        {subset.length} games with at least {d3.format(',')(MIN_TOTAL_REVIEWS)} total reviews
+        {subset.length} games, including the explored game
       </p>
     </div>
     <div class="legend"><span class="legend-line indie"></span> Indie <span class="legend-line"></span> Other</div>

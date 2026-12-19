@@ -5,10 +5,12 @@ export type HandTrackingStatus =
   | "denied"
   | "error";
 
+export type Handedness = "left" | "right";
+
 export type HandTrackingCallbacks = {
   onStatus: (status: HandTrackingStatus, message: string) => void;
-  onCursor: (point: { x: number; y: number } | null) => void;
-  onTap: (point: { x: number; y: number }) => void;
+  onCursor: (hand: Handedness, point: { x: number; y: number } | null) => void;
+  onPinch: (hand: Handedness, point: { x: number; y: number }) => void;
 };
 
 type Tracker = {
@@ -231,11 +233,16 @@ export function createHandTracker(
   let detecting = false;
   let landmarker: any = null;
   let cv: OpenCvRuntime | null = null;
-  let lastTapAt = 0;
-  let previousTip: { x: number; y: number; z: number; time: number } | null = null;
-  let pinchFrames = 0;
-  let pinchHeld = false;
-  let smoothedPoint: { x: number; y: number } | null = null;
+  const handStates: Record<Handedness, {
+    lastPinchAt: number;
+    pinchFrames: number;
+    pinchHeld: boolean;
+    releaseFrames: number;
+    smoothedPoint: { x: number; y: number } | null;
+  }> = {
+    left: { lastPinchAt: 0, pinchFrames: 0, pinchHeld: false, releaseFrames: 0, smoothedPoint: null },
+    right: { lastPinchAt: 0, pinchFrames: 0, pinchHeld: false, releaseFrames: 0, smoothedPoint: null },
+  };
   const context = processingCanvas.getContext("2d", { willReadFrequently: true });
 
   const stop = () => {
@@ -249,11 +256,15 @@ export function createHandTracker(
     landmarker?.close();
     landmarker = null;
     cv = null;
-    callbacks.onCursor(null);
-    previousTip = null;
-    pinchFrames = 0;
-    pinchHeld = false;
-    smoothedPoint = null;
+    callbacks.onCursor("left", null);
+    callbacks.onCursor("right", null);
+    for (const state of Object.values(handStates)) {
+      state.lastPinchAt = 0;
+      state.pinchFrames = 0;
+      state.pinchHeld = false;
+      state.releaseFrames = 0;
+      state.smoothedPoint = null;
+    }
   };
 
   const getPoint = (x: number, y: number) => {
@@ -296,52 +307,72 @@ export function createHandTracker(
         context.restore();
       }
       const result = landmarker.detectForVideo(processingCanvas, time);
-      const hand = result.landmarks?.[0];
-      const landmark = hand?.[8];
-      if (!landmark) {
-        callbacks.onCursor(null);
-        callbacks.onStatus("no-hand", "No hand detected.");
-        previousTip = null;
-        pinchFrames = 0;
-        pinchHeld = false;
-        smoothedPoint = null;
-      } else {
+      const detectedHands = result.landmarks ?? [];
+      const activeHands = new Set<Handedness>();
+      const now = performance.now();
+      for (let index = 0; index < detectedHands.length; index += 1) {
+        const detectedLabel = result.handednesses?.[index]?.[0]?.categoryName?.toLowerCase();
+        if (detectedLabel !== "left" && detectedLabel !== "right") continue;
+        // The video is mirrored before detection, so convert MediaPipe labels to the user's perspective.
+        const hand: Handedness = detectedLabel === "left" ? "right" : "left";
+        const state = handStates[hand];
+        const landmark = detectedHands[index]?.[8];
+        const thumb = detectedHands[index]?.[4];
+        const wrist = detectedHands[index]?.[0];
+        if (!landmark || !thumb || !wrist) continue;
+        activeHands.add(hand);
         const rawPoint = getPoint(landmark.x, landmark.y);
-        smoothedPoint = smoothedPoint
+        state.smoothedPoint = state.smoothedPoint
           ? {
-              x: smoothedPoint.x + (rawPoint.x - smoothedPoint.x) * 0.28,
-              y: smoothedPoint.y + (rawPoint.y - smoothedPoint.y) * 0.28,
+              x: state.smoothedPoint.x + (rawPoint.x - state.smoothedPoint.x) * 0.28,
+              y: state.smoothedPoint.y + (rawPoint.y - state.smoothedPoint.y) * 0.28,
             }
           : rawPoint;
-        const point = smoothedPoint;
-        callbacks.onCursor(point);
-        callbacks.onStatus("tracking", "Hand tracking active.");
-        const now = performance.now();
-        const prior = previousTip;
-        const thumb = hand?.[4];
-        const pinchDistance = thumb
-          ? Math.hypot(landmark.x - thumb.x, landmark.y - thumb.y, landmark.z - thumb.z)
-          : Number.POSITIVE_INFINITY;
-        const pinched = pinchDistance < 0.085;
-        const pinchReleased = pinchDistance > 0.13;
-        if (pinched) pinchFrames += 1;
-        else if (pinchReleased) {
-          pinchFrames = 0;
-          pinchHeld = false;
+        const point = state.smoothedPoint;
+        callbacks.onCursor(hand, point);
+        const pinchDistance = Math.hypot(landmark.x - thumb.x, landmark.y - thumb.y, landmark.z - thumb.z);
+        const pinched = pinchDistance < 0.12;
+        const fingerTips = [8, 12, 16, 20];
+        const fingerPips = [6, 10, 14, 18];
+        const foldedFingerCount = fingerTips.reduce(
+          (count, tipIndex, fingerIndex) => {
+            const tip = detectedHands[index]?.[tipIndex];
+            const pip = detectedHands[index]?.[fingerPips[fingerIndex]];
+            if (!tip || !pip) return count;
+            const tipDistance = Math.hypot(tip.x - wrist.x, tip.y - wrist.y, tip.z - wrist.z);
+            const pipDistance = Math.hypot(pip.x - wrist.x, pip.y - wrist.y, pip.z - wrist.z);
+            return count + (tipDistance < pipDistance ? 1 : 0);
+          },
+          0,
+        );
+        const fist = foldedFingerCount >= 3;
+        const activatingGesture = pinched || fist;
+        if (activatingGesture) state.pinchFrames += 1;
+        else {
+          state.pinchFrames = 0;
+          state.pinchHeld = false;
         }
-        if (prior) {
-          if (
-            now - lastTapAt > 650 &&
-            pinchFrames >= 2 &&
-            !pinchHeld
-          ) {
-            lastTapAt = now;
-            callbacks.onTap(point);
-            pinchHeld = true;
-          }
+        if (now - state.lastPinchAt > 650 && state.pinchFrames >= 2 && !state.pinchHeld) {
+          state.lastPinchAt = now;
+          callbacks.onPinch(hand, point);
+          state.pinchHeld = true;
         }
-        previousTip = { x: landmark.x, y: landmark.y, z: landmark.z, time: now };
       }
+      for (const hand of ["left", "right"] as const) {
+        if (activeHands.has(hand)) continue;
+        const state = handStates[hand];
+        state.pinchFrames = 0;
+        state.pinchHeld = false;
+        state.releaseFrames = 0;
+        state.smoothedPoint = null;
+      }
+      for (const hand of ["left", "right"] as const) {
+        if (!activeHands.has(hand)) callbacks.onCursor(hand, null);
+      }
+      callbacks.onStatus(
+        activeHands.size ? "tracking" : "no-hand",
+        activeHands.size ? `${activeHands.size} hand${activeHands.size === 1 ? "" : "s"} detected.` : "No hands detected.",
+      );
     } catch (error) {
       callbacks.onStatus("error", error instanceof Error ? error.message : "Hand tracking failed.");
     } finally {
@@ -398,7 +429,7 @@ export function createHandTracker(
       }
       const options = {
         runningMode: "VIDEO",
-        numHands: 1,
+        numHands: 2,
         minHandDetectionConfidence: 0.55,
         minHandPresenceConfidence: 0.55,
         minTrackingConfidence: 0.5,

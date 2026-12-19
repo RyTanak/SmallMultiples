@@ -30,9 +30,18 @@
     return reviews > 0 ? game.positive_reviews / reviews : 0;
   };
 
-  const subset = $derived(
-    games.filter((game) => totalReviews(game) >= MIN_TOTAL_REVIEWS && game.release_date !== null)
-  );
+  const subset = $derived.by(() => {
+    const ranked = games.filter(
+      (game) => totalReviews(game) >= MIN_TOTAL_REVIEWS && game.release_date !== null
+    );
+    if (
+      explorationGame?.release_date &&
+      !ranked.some((game) => game.app_id === explorationGame.app_id)
+    ) {
+      return [...ranked, explorationGame];
+    }
+    return ranked;
+  });
 
   const buildPriceBands = (categoryGames: SteamGame[]) => {
     const sortedGames = [...categoryGames].sort((a, b) => a.price_no_sales - b.price_no_sales);

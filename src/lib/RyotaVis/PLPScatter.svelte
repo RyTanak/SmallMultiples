@@ -719,7 +719,7 @@
   <div class="legend" aria-label="Point color legend">
     <span><i class="swatch indie"></i>Indie</span>
     <span><i class="swatch non-indie"></i>Non-indie</span>
-    <span class="point-count">{rangePoints.length.toLocaleString()} of {plotPoints.length.toLocaleString()} games</span>
+
   </div>
 
   <p class="selection-help">All plots use the same games. Zooming, panning, and filtering any plot change which games are shown across all plots.</p>
@@ -1182,7 +1182,7 @@
   .tooltip text { fill: #172033; font-size: 11px; }
   .tooltip text:first-of-type { font-weight: 700; }
   .exploration-point { fill: #16a34a; stroke: #166534; stroke-width: 2.5; }
-  .exploration-ring { fill: none; stroke: #16a34a; stroke-width: 2; stroke-dasharray: 4 3; pointer-events: none; }
+  .exploration-ring { fill: none; stroke: #16a34a; stroke-width: 4; stroke-dasharray: 8 4; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px #16a34a); pointer-events: none; }
   @media (max-width: 900px) {
     .point-count { margin-left: 0; }
   }
