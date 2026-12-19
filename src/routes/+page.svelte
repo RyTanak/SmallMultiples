@@ -76,7 +76,19 @@
     | "exploration-exiting"
     | "exploration-pulling"
   >("idle");
+  const visualizationTransitionActive = $derived(
+    transitionPhase === "visualization-dropping" ||
+      transitionPhase === "visualization-exiting",
+  );
   let activeVisualization = $state<number | null>(null);
+  let worldSpeechBubble = $state<HTMLElement>();
+  let transitionBubbleStart = $state({
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+  });
+  let transitionWorldScrollLeft = $state(0);
   let visualizationBubble = $state<HTMLElement>();
   let visualizationBubbleHeight = $state(0);
   let visualizationDialogueVisible = $state(true);
@@ -443,6 +455,16 @@
 
   const enterVisualization = (index: number) => {
     if (transitionPhase !== "idle") return;
+    const bubbleRect = worldSpeechBubble?.getBoundingClientRect();
+    if (bubbleRect) {
+      transitionBubbleStart = {
+        left: bubbleRect.left,
+        top: bubbleRect.top,
+        right: window.innerWidth - bubbleRect.right,
+        bottom: window.innerHeight - bubbleRect.bottom,
+      };
+    }
+    transitionWorldScrollLeft = worldContainer?.scrollLeft ?? 0;
     revisitingNpc = interactedNpcs[index] === true;
     const nextInteractedNpcs = [...interactedNpcs];
     nextInteractedNpcs[index] = true;
@@ -456,10 +478,7 @@
     npc7TutorialFilter = "all";
     clearGlyphSelectionToken += 1;
     transitionPhase = "visualization-dropping";
-    window.setTimeout(() => {
-      transitionPhase = "visualization-arriving";
-      window.setTimeout(() => (transitionPhase = "idle"), 1100);
-    }, 1100 + 1500);
+    window.setTimeout(() => (transitionPhase = "idle"), 1350);
   };
 
   const exploreVisualization = () => {
@@ -479,16 +498,13 @@
     if (transitionPhase !== "idle") return;
     transitionPhase = "visualization-exiting";
     window.setTimeout(() => {
-      transitionPhase = "visualization-pulling";
-      window.setTimeout(() => {
-        activeVisualization = null;
-        visualizationMessageIndex = 0;
-        chartPhase = "tutorial";
-        analysisIntroVisible = false;
-        centerWorldOnPlayer();
-        transitionPhase = "idle";
-      }, 700);
-    }, 1300);
+      activeVisualization = null;
+      visualizationMessageIndex = 0;
+      chartPhase = "tutorial";
+      analysisIntroVisible = false;
+      centerWorldOnPlayer();
+      transitionPhase = "idle";
+    }, 1150);
   };
 
   const enterQuiz = () => {
@@ -701,6 +717,12 @@
     playerPosition = Math.max(40, container.clientWidth / 2);
     worldOffset = playerPosition - 80;
     centerWorldOnPlayer();
+  });
+
+  $effect(() => {
+    const container = worldContainer;
+    if (!container || !visualizationTransitionActive) return;
+    container.scrollLeft = transitionWorldScrollLeft;
   });
 
   $effect(() => {
@@ -993,7 +1015,11 @@
   class:screen-blurring={transitionPhase === "pixelating"}
   class:screen-blurring-revealing={transitionPhase === "revealing"}
 >
-  {#if activeVisualization === null && !explorationComplete && !activeQuiz}
+  {#if
+    (activeVisualization === null || visualizationTransitionActive) &&
+    !explorationComplete &&
+    !activeQuiz
+  }
     <header
       class="page-header"
       style={`background-image: url("${skyBackground}")`}
@@ -1004,26 +1030,32 @@
       </p>
     </header>
   {/if}
+  {#if transitionPhase === "visualization-dropping" ||
+    transitionPhase === "visualization-exiting"}
+    <div
+      class="speech-bubble-transition"
+      class:is-shrinking={transitionPhase === "visualization-exiting"}
+      style={`--bubble-start-left: ${transitionBubbleStart.left}px; --bubble-start-top: ${transitionBubbleStart.top}px; --bubble-start-right: ${transitionBubbleStart.right}px; --bubble-start-bottom: ${transitionBubbleStart.bottom}px`}
+      aria-hidden="true"
+    ></div>
+  {/if}
   {#if loading}
     <p role="status">Loading game data...</p>
   {:else if loadError}
     <p role="alert">Could not load the March 2025 dataset: {loadError}</p>
-  {:else if activeVisualization !== null}
+  {:else if activeVisualization !== null && !visualizationTransitionActive}
     <main
       class="visualization-view"
       class:character-clearance={activeVisualization === 1 || activeVisualization === 3}
       class:visualization-dropping={transitionPhase ===
         "visualization-dropping"}
       class:visualization-exiting={transitionPhase === "visualization-exiting"}
-      class:visualization-pulling={transitionPhase === "visualization-pulling"}
       aria-label={visualizationTitles[activeVisualization]}
       style={`--visualization-bubble-space: ${Math.max(visualizationBubbleHeight, revisitingNpc ? 32 : 0) + 32}px`}
     >
       {#if activeVisualization !== null}
         <div
           class="visualization-character-stage"
-          class:characters-arriving={transitionPhase ===
-            "visualization-arriving"}
           class:characters-settled={transitionPhase === "idle"}
           class:characters-exiting={transitionPhase === "visualization-exiting"}
           aria-hidden="true"
@@ -1442,6 +1474,7 @@
             {#if Math.abs(position - playerPosition) <= COLLISION_DISTANCE}
               <div
                 class="npc-prompt"
+                bind:this={worldSpeechBubble}
                 aria-label={`${npcSpeechBubbles[index]} Press E to open visualization`}
               >
                 <span>{npcSpeechBubbles[index]}</span>
@@ -1567,11 +1600,24 @@
     will-change: transform;
   }
 
+  .visualization-view.visualization-dropping,
+  .visualization-view.visualization-pulling {
+    animation: none;
+    transform: none;
+  }
+
   .visualization-view.visualization-exiting
     > :not(.visualization-character-stage),
   .visualization-view.visualization-pulling
     > :not(.visualization-character-stage) {
-    animation: visualization-screen-fade 1.3s ease forwards;
+    animation: none;
+    opacity: 0;
+  }
+
+  .visualization-view.visualization-exiting > .visualization-character-stage,
+  .visualization-view.visualization-pulling > .visualization-character-stage {
+    animation: none;
+    opacity: 0;
   }
 
   .exploration-view.visualization-exiting
@@ -2274,6 +2320,100 @@
     color: #6b7280;
     font-size: 0.82rem;
   }
+
+  .speech-bubble-transition {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: #444;
+    filter: drop-shadow(0.45rem 0.45rem 0 #000);
+    clip-path: inset(
+      var(--bubble-start-top) var(--bubble-start-right)
+        var(--bubble-start-bottom) var(--bubble-start-left) round 1.5rem
+    );
+    animation: speech-bubble-grow 1.35s cubic-bezier(0.2, 0.7, 0.25, 1)
+      forwards;
+    pointer-events: none;
+  }
+
+  .speech-bubble-transition::before {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    clip-path: inset(
+      calc(var(--bubble-start-top) + 0.35rem)
+        calc(var(--bubble-start-right) + 0.35rem)
+        calc(var(--bubble-start-bottom) + 0.35rem)
+        calc(var(--bubble-start-left) + 0.35rem) round 1.15rem
+    );
+    content: "";
+    animation: speech-bubble-inner-grow 1.35s cubic-bezier(0.2, 0.7, 0.25, 1)
+      forwards;
+  }
+
+  .speech-bubble-transition.is-shrinking {
+    clip-path: inset(0 round 0);
+    animation: speech-bubble-shrink 1.15s cubic-bezier(0, 0, 0.3, 0.8) forwards;
+  }
+
+  .speech-bubble-transition.is-shrinking::before {
+    clip-path: inset(0.35rem round 0);
+    animation: speech-bubble-inner-shrink 1.15s cubic-bezier(0, 0, 0.3, 0.8)
+      forwards;
+  }
+
+  @keyframes speech-bubble-grow {
+    from {
+      clip-path: inset(
+        var(--bubble-start-top) var(--bubble-start-right)
+          var(--bubble-start-bottom) var(--bubble-start-left) round 1.5rem
+      );
+    }
+    to {
+      clip-path: inset(-1rem round 0);
+    }
+  }
+
+  @keyframes speech-bubble-inner-grow {
+    from {
+      clip-path: inset(
+        calc(var(--bubble-start-top) + 0.35rem)
+          calc(var(--bubble-start-right) + 0.35rem)
+          calc(var(--bubble-start-bottom) + 0.35rem)
+          calc(var(--bubble-start-left) + 0.35rem) round 1.15rem
+      );
+    }
+    to {
+      clip-path: inset(-0.65rem round 0);
+    }
+  }
+
+  @keyframes speech-bubble-shrink {
+    from {
+      clip-path: inset(0 round 0);
+    }
+    to {
+      clip-path: inset(
+        var(--bubble-start-top) var(--bubble-start-right)
+          var(--bubble-start-bottom) var(--bubble-start-left) round 1.5rem
+      );
+    }
+  }
+
+  @keyframes speech-bubble-inner-shrink {
+    from {
+      clip-path: inset(0.35rem round 0);
+    }
+    to {
+      clip-path: inset(
+        calc(var(--bubble-start-top) + 0.35rem)
+          calc(var(--bubble-start-right) + 0.35rem)
+          calc(var(--bubble-start-bottom) + 0.35rem)
+          calc(var(--bubble-start-left) + 0.35rem) round 1.15rem
+      );
+    }
+  }
+
   .exploration-view :global(.parallel-coordinates .selection) {
     min-height: 10.5rem;
   }
