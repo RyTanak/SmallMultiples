@@ -351,7 +351,7 @@
   </svg>
 
   <aside class="chart-side-panel">
-    {#if hasActiveFilters}
+    {#if filtersInitialized && hasActiveFilters}
       <div class="filtered-games" aria-live="polite">
         <h3>{filteredGames.length} matching {filteredGames.length === 1 ? 'game' : 'games'}</h3>
         <p>Indie games: {d3.format('.1%')(filteredIndiePercent)} of matches.</p>
@@ -390,6 +390,7 @@
 <style>
   .parallel-coordinates {
     min-width: 0;
+    overflow-x: clip;
   }
 
   .heading {
@@ -471,6 +472,7 @@
     gap: 0.25rem;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .game-list-item {
@@ -609,6 +611,8 @@
     justify-content: center;
     margin-top: 0.75rem;
     min-height: 0;
+    overflow: hidden;
+    width: 100%;
     padding: 0.45rem 0.65rem;
   }
 

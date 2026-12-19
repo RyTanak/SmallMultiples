@@ -1053,6 +1053,9 @@
         <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
         <kbd>Space</kbd> return
       </p>
+      <button class="temporary-camera-button" type="button" onclick={enterQuiz}>
+        Go straight to camera
+      </button>
     </header>
   {/if}
   {#if transitionPhase === "visualization-dropping" ||
@@ -1299,6 +1302,7 @@
     <main
       class="visualization-view exploration-view"
       class:scatterplot-view={!!explorationGame && explorationVisualization === 1}
+      class:price-trend-view={explorationVisualization === 2}
       class:character-clearance={!!explorationGame &&
         (explorationVisualization === 1 || explorationVisualization === 3)}
       class:visualization-dropping={transitionPhase === "exploration-dropping"}
@@ -1676,6 +1680,10 @@
     opacity: 0;
   }
 
+  .price-trend-view {
+    overflow-y: hidden;
+  }
+
   .exploration-view.visualization-exiting
     > :not(.visualization-character-stage),
   .exploration-view.visualization-pulling
@@ -1768,6 +1776,28 @@
     background-repeat: no-repeat;
     background-size: 7000px calc(82vh + 13.5px - 3rem);
     color: #334155;
+  }
+
+  .temporary-camera-button {
+    align-self: flex-start;
+    padding: 0.45rem 0.75rem;
+    border: 2px solid #1d4ed8;
+    border-radius: 0.4rem;
+    background: #2563eb;
+    color: #fff;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .temporary-camera-button:hover {
+    background: #1d4ed8;
+  }
+
+  .temporary-camera-button:focus-visible {
+    outline: 3px solid #bfdbfe;
+    outline-offset: 2px;
   }
 
   .page-header p,

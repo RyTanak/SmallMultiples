@@ -231,6 +231,8 @@ export function createHandTracker(
   let stopped = true;
   let session = 0;
   let detecting = false;
+  let lastDetectionAt = Number.NEGATIVE_INFINITY;
+  const DETECTION_INTERVAL_MS = 50;
   let landmarker: any = null;
   let cv: OpenCvRuntime | null = null;
   const handStates: Record<Handedness, {
@@ -256,6 +258,7 @@ export function createHandTracker(
     landmarker?.close();
     landmarker = null;
     cv = null;
+    lastDetectionAt = Number.NEGATIVE_INFINITY;
     callbacks.onCursor("left", null);
     callbacks.onCursor("right", null);
     for (const state of Object.values(handStates)) {
@@ -277,16 +280,19 @@ export function createHandTracker(
 
   const detect = (time: number) => {
     if (stopped || !landmarker || !context) return;
-    if (detecting || video.readyState < 2) {
+    if (detecting || video.readyState < 2 || time - lastDetectionAt < DETECTION_INTERVAL_MS) {
       animationFrame = requestAnimationFrame(detect);
       return;
     }
+    lastDetectionAt = time;
     detecting = true;
     try {
-      const width = 640;
-      const height = Math.max(360, Math.round((video.videoHeight / video.videoWidth) * width) || 480);
-      processingCanvas.width = width;
-      processingCanvas.height = height;
+      const width = 480;
+      const height = Math.max(270, Math.round((video.videoHeight / video.videoWidth) * width) || 360);
+      if (processingCanvas.width !== width || processingCanvas.height !== height) {
+        processingCanvas.width = width;
+        processingCanvas.height = height;
+      }
       if (cv) {
         context.drawImage(video, 0, 0, width, height);
         const source = cv.imread(processingCanvas);
@@ -403,12 +409,7 @@ export function createHandTracker(
       video.srcObject = stream;
       await video.play();
       if (!isCurrent()) return;
-      // OpenCV is optional preprocessing. MediaPipe must never wait for its CDN/WASM.
-      void loadOpenCv().then(({ runtime }) => {
-        if (isCurrent()) cv = runtime;
-      }).catch(() => {
-        // Continue using the mirrored canvas; do not overwrite MediaPipe's status.
-      });
+
       callbacks.onStatus("loading", "Loading MediaPipe hand tracking.");
       const { FilesetResolver, HandLandmarker } = await loadMediaPipe();
       if (!isCurrent()) return;

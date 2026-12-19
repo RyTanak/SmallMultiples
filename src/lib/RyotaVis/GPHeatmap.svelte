@@ -17,7 +17,7 @@
     onTutorialAction?: (action: NonNullable<HeatmapTutorialStep['action']>) => void;
     explorationGame?: SteamGame | null;
   };
-  let { games, width = 620, height = 420, tutorialStep, tutorialInset = 0, navigationReady = true, analysisMode = false, analysisStepIndex = 0, onTutorialAction, explorationGame = null }: Props = $props();
+  let { games, width = 620, height = 320, tutorialStep, tutorialInset = 0, navigationReady = true, analysisMode = false, analysisStepIndex = 0, onTutorialAction, explorationGame = null }: Props = $props();
   type Metric = 'reviews' | 'sales';
   let metric = $state<Metric>('reviews');
   let requestedMetric = $state<Metric>('reviews');
@@ -218,10 +218,10 @@
     return whiteContrast > blackContrast ? '#fff' : '#000';
   }
   const left = 155;
-  const top = 48;
+  const top = 40;
   const chartWidth = $derived(Math.max(width, 480));
-  const rowHeight = 32;
-  const chartHeight = $derived(Math.max(height, top + genres.length * rowHeight + 12));
+  const rowHeight = 24;
+  const chartHeight = $derived(Math.max(height, top + genres.length * rowHeight + 8));
   const cellWidth = $derived((chartWidth - left - 12) / 3);
   const cellCenterInset = $derived((left - 15) / chartWidth);
   const cellFallDelay = (rowIndex: number, columnIndex: number) => `${rowIndex * 24 + columnIndex * 18}ms`;
@@ -297,7 +297,7 @@
     {#if metric === 'reviews'}Positive reviews &divide; all reviews in each cell, weighted by review count.
     {:else}Share of estimated owners across price ranges within each genre. Owner-range midpoints are a proxy for sales, including free-game ownership.{/if}
   </p> -->
-  <br/>
+  <br class="heatmap-spacer"/>
   {#if merged}
     <div class="legend" aria-label="Percentage-point difference, indie minus non-indie">
       <span>Indie minus non-indie</span>
@@ -476,7 +476,8 @@
   .metric-control input { appearance: none; width: 20px; height: 20px; margin: 0; border: 1px solid #ddd; border-radius: 50%; background: white; flex-shrink: 0; cursor: pointer; }
   .metric-control input:checked { border: 7px solid #202124; }
   .metric-control input:focus-visible { outline: 2px solid #202124; outline-offset: 3px; }
-  .legend { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; }
+  .heatmap-spacer { display: none; }
+  .legend { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem; font-size: 0.75rem; }
   .gradient { width: 120px; height: 12px; background: linear-gradient(to right, #f7fbff, #6baed6, #08306b); }
   .missing { width: 12px; height: 12px; margin-left: 0.5rem; background: #e5e7eb; }
   .chart-scroll { overflow-x: auto; }
@@ -507,8 +508,8 @@
   @media (prefers-reduced-motion: reduce) {
     .heatmap-panel, .merged .difference-panel { transition: none; }
   }
-  h3 { margin: 16px 0 0; text-align: center; font-size: 1rem; }
-  .heatmap-mode-heading { margin: 12px 0 4px; font-size: 1.2rem; }
+  h3 { margin: 8px 0 0; text-align: center; font-size: 1rem; }
+  .heatmap-mode-heading { margin: 1px 0 2px; font-size: 1.2rem; }
   svg { display: block; width: 100%; height: auto; font-family: inherit; font-size: 12px; }
   .column-label { font-weight: 600; fill: #243247; }
   .row-label { fill: #243247; }
