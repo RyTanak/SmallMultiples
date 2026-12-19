@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as d3 from "d3";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { asset } from "$app/paths";
   import Bar from "$lib/RyotaVis/Bar.svelte";
   import Bump from "$lib/RyotaVis/Bump.svelte";
@@ -14,6 +14,7 @@
   import PriceTrend from "$lib/CarlVis/PriceTrend.svelte";
   import DeveloperSuccess from "$lib/CarlVis/DeveloperSuccess.svelte";
   import Glyphs from "$lib/EricVis/Glyphs.svelte";
+  import Credits from "$lib/Credits.svelte";
   import QuizMatching, { type QuizQuestion } from "$lib/QuizMatching.svelte";
   import type { SteamGame } from "../types";
   const ankylosaurusSprite = asset(
@@ -122,6 +123,9 @@
   let clearGlyphSelectionToken = $state(0);
   let activeQuiz = $state(false);
   let explorationComplete = $state(false);
+  let acknowledgementsActive = $state(false);
+  let hubReturnTransition = $state(false);
+  let creditsFinalPause = $state(false);
   let quizPerfect = $state(false);
   let quizCompleted = $state(false);
   let quizResumePrompt = $state(false);
@@ -136,6 +140,8 @@
   let explorationSearchNotice = $state("");
   let playerIsWalking = $state(false);
   let playerFacingLeft = $state(false);
+  let hubWorldScrollBeforeQuiz = $state(0);
+  let focusBeforeQuiz = $state<HTMLElement | null>(null);
 
   const quizQuestions: QuizQuestion[] = [
     {
@@ -511,6 +517,10 @@
 
   const enterQuiz = () => {
     if (transitionPhase !== "idle") return;
+    hubWorldScrollBeforeQuiz = worldContainer?.scrollLeft ?? 0;
+    focusBeforeQuiz = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
     quizPerfect = false;
     quizResumePrompt = quizCompleted;
     activeQuiz = true;
@@ -552,9 +562,33 @@
       window.setTimeout(() => {
         explorationComplete = false;
         centerWorldOnPlayer();
+        creditsFinalPause = false;
+        acknowledgementsActive = true;
         transitionPhase = "idle";
       }, 700);
     }, 1300);
+  };
+
+  const finishAcknowledgements = (shortened = false) => {
+    if (!acknowledgementsActive || transitionPhase !== "idle") return;
+
+    acknowledgementsActive = false;
+    hubReturnTransition = true;
+
+    window.setTimeout(() => {
+      hubReturnTransition = false;
+      void tick().then(() => {
+        requestAnimationFrame(() => {
+          worldContainer?.scrollTo({
+            left: hubWorldScrollBeforeQuiz,
+            behavior: "auto",
+          });
+          creditsFinalPause = false;
+          if (focusBeforeQuiz?.isConnected) focusBeforeQuiz.focus();
+          focusBeforeQuiz = null;
+        });
+      });
+    }, shortened ? 450 : 650);
   };
 
   const retakeQuiz = () => {
@@ -789,6 +823,7 @@
         activeVisualization !== null ||
         activeQuiz ||
         explorationComplete ||
+        hubReturnTransition ||
         heldKeys.size === 0
       ) {
         stopMovement();
@@ -839,6 +874,21 @@
 
     const handleKeydown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      const key = event.key.toLowerCase();
+
+      if (acknowledgementsActive) {
+        event.preventDefault();
+        if ((key === " " || key === "spacebar") && !event.repeat) {
+          finishAcknowledgements(creditsFinalPause);
+        }
+        return;
+      }
+
+      if (hubReturnTransition) {
+        event.preventDefault();
+        return;
+      }
+
       const isChartSlider =
         chartSteps && target?.matches('input[type="range"]');
       const isEditable =
@@ -849,7 +899,6 @@
 
       if (isEditable) return;
 
-      const key = event.key.toLowerCase();
       if (transitionPhase !== "idle") return;
       if (key === " " || key === "spacebar") {
         if (event.defaultPrevented || event.repeat) return;
@@ -1043,7 +1092,8 @@
   {#if
     (activeVisualization === null || visualizationTransitionActive) &&
     !explorationComplete &&
-    !activeQuiz
+    !activeQuiz &&
+    !acknowledgementsActive
   }
     <header
       class="page-header"
@@ -1053,9 +1103,6 @@
         <kbd>A</kbd> walk left <kbd>D</kbd> walk right <kbd>E</kbd> interact
         <kbd>Space</kbd> return
       </p>
-      <button class="temporary-camera-button" type="button" onclick={enterQuiz}>
-        Go straight to camera
-      </button>
     </header>
   {/if}
   {#if transitionPhase === "visualization-dropping" ||
@@ -1067,7 +1114,14 @@
       aria-hidden="true"
     ></div>
   {/if}
-  {#if loading}
+  {#if acknowledgementsActive}
+    <Credits
+      onComplete={() => finishAcknowledgements()}
+      onFinalPause={() => (creditsFinalPause = true)}
+    />
+  {:else if hubReturnTransition}
+    <div class="hub-return-transition" aria-hidden="true"></div>
+  {:else if loading}
     <p role="status">Loading game data...</p>
   {:else if loadError}
     <p role="alert">Could not load the March 2025 dataset: {loadError}</p>
@@ -1778,26 +1832,21 @@
     color: #334155;
   }
 
-  .temporary-camera-button {
-    align-self: flex-start;
-    padding: 0.45rem 0.75rem;
-    border: 2px solid #1d4ed8;
-    border-radius: 0.4rem;
-    background: #2563eb;
-    color: #fff;
-    font: inherit;
-    font-size: 0.875rem;
-    font-weight: 700;
-    cursor: pointer;
+  .hub-return-transition {
+    position: fixed;
+    inset: 0;
+    z-index: 110;
+    background: #000;
+    animation: hub-return-reveal 650ms ease-out forwards;
   }
 
-  .temporary-camera-button:hover {
-    background: #1d4ed8;
-  }
-
-  .temporary-camera-button:focus-visible {
-    outline: 3px solid #bfdbfe;
-    outline-offset: 2px;
+  @keyframes hub-return-reveal {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
   }
 
   .page-header p,
