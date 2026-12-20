@@ -1393,7 +1393,7 @@
           </div>
         {:else}
           <div class="quiz-instructions">
-            <p><strong>Camera</strong> — Point at a question with your left hand and an answer with your right. Pinch your thumb and index finger together on each hand to select. If no line appears, try another pair.</p>
+            <p><strong>Camera</strong> — Hover over a question with your left hand and an answer with your right using an open palm. Pinch your thumb and index finger together at the same time on each hand to select. If no line appears, try another pair.</p>
             <p><strong>If camera access is denied or fails</strong> — Click a question, then click its answer. To change a match, click the question again and choose a different answer.</p>
             <p>Once every question has a line, click <strong>Check answers</strong>. Get them all right, then press <kbd>Space</kbd> to explore the games.</p>
           </div>
