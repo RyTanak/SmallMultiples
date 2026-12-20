@@ -494,11 +494,17 @@
       .map(({ x, y, game }) => ({ x, y, name: game.name, color: color(game), emphasized: true }));
     return [...emphasized, ...anchors.filter(({ name }) => !emphasized.some((anchor) => anchor.name === name))];
   }
-  function layoutCallouts(anchors: CalloutAnchor[]) {
+  function layoutCallouts(anchors: CalloutAnchor[], allowSideLabels: boolean) {
     const labelHeight = 16;
     const verticalOffsets = Array.from({ length: 9 }, (_, i) => [-24 - i * 20, 9 + i * 20]).flat();
+    // Crowded sentiment bins can leave room beside a marker even when both rows around it are full.
+    if (allowSideLabels) verticalOffsets.push(-labelHeight / 2);
     const placed: { anchor: CalloutAnchor; x: number; y: number; width: number; lineX: number; lineY: number }[] = [];
-    for (const anchor of [...anchors].sort((a, b) => Number(!!b.emphasized) - Number(!!a.emphasized) || a.y - b.y || a.x - b.x)) {
+    // Place lower sentiment labels before the crowded cluster at the top can push them down.
+    const ordered = [...anchors].sort((a, b) =>
+      Number(!!b.emphasized) - Number(!!a.emphasized) ||
+      (allowSideLabels ? b.y - a.y : a.y - b.y) || a.x - b.x);
+    for (const anchor of ordered) {
       const width = anchor.name.length * (anchor.emphasized ? 8 : 7.2) + 4;
       // Try nearby positions first, leaving room for the other labels and dots.
       const leftEdges = [anchor.x - width / 2, ...[14, 36, 72, 120].flatMap((gap) => [anchor.x + gap, anchor.x - width - gap])];
@@ -533,14 +539,15 @@
   }
 </script>
 
-{#snippet gameCallouts(anchors: CalloutAnchor[], showDots: boolean, dimUnfocused = false)}
+{#snippet gameCallouts(anchors: CalloutAnchor[], showDots: boolean, dimUnfocused = false, allowSideLabels = false)}
   <g class="featured-callouts" aria-hidden="true">
-    {#each layoutCallouts(anchors) as { anchor, x, y, lineX, lineY } (anchor.name)}
+    {#each layoutCallouts(anchors, allowSideLabels) as { anchor, x, y, lineX, lineY } (anchor.name)}
+      {@const alignRight = allowSideLabels && lineX < anchor.x}
       <g class:emphasized-callout={anchor.emphasized} class:muted-callout={dimUnfocused && !anchor.emphasized}>
         <line x1={anchor.x} y1={anchor.y} x2={lineX} y2={lineY} stroke={anchor.color} />
         {#if anchor.emphasized}<circle class="callout-halo" cx={anchor.x} cy={anchor.y} r="8" />{/if}
         {#if showDots}<circle class="callout-dot" cx={anchor.x} cy={anchor.y} r={anchor.emphasized ? 5.5 : 4.5} fill={anchor.color} />{/if}
-        <text x={x + 2} y={y + 12}>{anchor.name}</text>
+        <text x={alignRight ? lineX - 2 : x + 2} y={y + 12} text-anchor={alignRight ? 'end' : 'start'}>{anchor.name}</text>
       </g>
     {/each}
   </g>
@@ -614,7 +621,13 @@
   {#if !merged || !group.indie}
     {@const isActive = activeAnalysisChart === chart}
     {@const anchors = isActive && exampleGameIds ? analysisBinAnchors(bins, points, group, merged) : binAnchors(bins, group, merged)}
-    {@render gameCallouts(anchors, true, isActive)}
+    {@render gameCallouts(anchors, true, isActive, chart === 'sentiment')}
+  {/if}
+  {#if exploredGame && (merged ? !group.indie : isIndie(exploredGame) === group.indie)}
+    {@const point = points.find(({ game }) => isExploration(game))}
+    {#if point}
+      {@render explorationMarker(point, chart)}
+    {/if}
   {/if}
   {#if hoveredBin?.chart === chart && bins.includes(hoveredBin.bin) && (merged ? !group.indie : group.indie === hoveredBin.indie)}
     {@const bin = hoveredBin.bin}
@@ -638,6 +651,28 @@
       {/if}
     </g>
   {/if}
+{/snippet}
+
+{#snippet explorationMarker(point: ProjectedPoint, chart: Chart)}
+  {@const { game, x, y } = point}
+  {@const reviews = `${reviewCount(game).toLocaleString()} reviews`}
+  {@const first = chart === 'sentiment' ? reviews : `Price: ${priceLabel(game)}`}
+  {@const second = chart === 'reviews' ? reviews : chart === 'playtime'
+    ? `Average playtime: ${formatPlaytime(game.avg_playtime_forever)}`
+    : `${positiveReviewPercent(game).toFixed(1)}% positive reviews`}
+  {@const boxWidth = Math.min(plotWidth, 230)}
+  {@const left = clamp(x - boxWidth / 2, 0, plotWidth - boxWidth)}
+  {@const top = y >= 76 ? y - 76 : y + 16}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard focus reveals the same game details as hover.) -->
+  <circle class="exploration-ring game-marker" cx={x} cy={y} r="10" role="img" tabindex="0"
+    aria-label={`${game.name}, ${first}, ${second}`} />
+  <foreignObject x={left} y={top} width={boxWidth} height="60" class="game-tooltip" aria-hidden="true">
+    <div>
+      <strong>{game.name}</strong>
+      <span>{first}</span>
+      <span>{second}</span>
+    </div>
+  </foreignObject>
 {/snippet}
 
 {#snippet analysisShares(matches: (game: SteamGame) => boolean, minReviews = 1)}
@@ -779,7 +814,10 @@
       </div>
     </div>
   {/if}
-  {#if selectedPoint}
+  {#if hexbinMode && exploredGame}
+    <p class="selection-help">Hover over the green circle to see {exploredGame.name}’s values for that plot.</p>
+  {/if}
+  {#if selectedPoint && !hexbinMode}
     <div class="selection-info" role="status">
       <strong>{selectedPoint.game.name}</strong>
       <span>{priceLabel(selectedPoint.game)} &middot; {reviewCount(selectedPoint.game).toLocaleString()} reviews &middot; {formatPlaytime(selectedPoint.game.avg_playtime_forever)} average playtime &middot; {positiveReviewPercent(selectedPoint.game).toFixed(1)}% positive reviews</span>
@@ -816,9 +854,6 @@
                 </g>
                 {#if hexbinMode}
                   {@render hexbinPlot(reviewHexbins, reviewPositions, `${chartId}-reviews-${group.id}-hexbin`, group, 'reviews', reviewBinMax)}
-                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
-                    <circle class="exploration-ring" cx={reviewsX(explorationGame.price_no_sales)} cy={reviewsY(reviewCount(explorationGame))} r="10" aria-hidden="true" />
-                  {/if}
                 {:else}
                   {#each animationBatches(panelPoints) as pointBatch, batchIndex}
                     <g class="falling-batch" style={`--fall-delay: ${batchIndex * 45}ms`}>
@@ -849,7 +884,7 @@
                   {/if}
                   {@render pointCallouts(reviewPositions, group, 'reviews')}
                 {/if}
-                {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
+                {#if !hexbinMode && selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
                   <g class="tooltip" transform={`translate(${plotTooltipX('reviews')} ${tooltipY('reviews')})`}>
                     <rect width={tooltipWidth} height="60" rx="4" />
                     <text x="9" y="18">{selectedPoint.game.name}</text>
@@ -892,9 +927,6 @@
                 </g>
                 {#if hexbinMode}
                   {@render hexbinPlot(playtimeHexbins, playtimePositions, `${chartId}-playtime-${group.id}-hexbin`, group, 'playtime', playtimeBinMax)}
-                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
-                    <circle class="exploration-ring" cx={playtimePriceX(explorationGame.price_no_sales)} cy={playtimeY(explorationGame.avg_playtime_forever)} r="10" aria-hidden="true" />
-                  {/if}
                 {:else}
                   {#each animationBatches(panelPoints) as pointBatch, batchIndex}
                     <g class="falling-batch" style={`--fall-delay: ${batchIndex * 45}ms`}>
@@ -925,7 +957,7 @@
                   {/if}
                   {@render pointCallouts(playtimePositions, group, 'playtime')}
                 {/if}
-                {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
+                {#if !hexbinMode && selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
                   <g class="tooltip" transform={`translate(${plotTooltipX('playtime')} ${tooltipY('playtime')})`}>
                     <rect width={tooltipWidth} height="60" rx="4" />
                     <text x="9" y="18">{selectedPoint.game.name}</text>
@@ -968,9 +1000,6 @@
                 </g>
                 {#if hexbinMode}
                   {@render hexbinPlot(sentimentHexbins, sentimentPositions, `${chartId}-sentiment-${group.id}-hexbin`, group, 'sentiment', sentimentBinMax)}
-                  {#if explorationGame && panelPoints.some(({ game }) => isExploration(game))}
-                    <circle class="exploration-ring" cx={reviewCountX(reviewCount(explorationGame))} cy={sentimentY(positiveReviewPercent(explorationGame))} r="10" aria-hidden="true" />
-                  {/if}
                 {:else}
                   {#each animationBatches(panelPoints) as pointBatch, batchIndex}
                     <g class="falling-batch" style={`--fall-delay: ${batchIndex * 45}ms`}>
@@ -1001,7 +1030,7 @@
                   {/if}
                   {@render pointCallouts(sentimentPositions, group, 'sentiment')}
                 {/if}
-                {#if selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
+                {#if !hexbinMode && selectedPoint && panelPoints.some(({ game }) => game.app_id === selectedPoint?.game.app_id)}
                   <g class="tooltip" transform={`translate(${sentimentTooltipX} ${tooltipY('sentiment')})`}>
                     <rect width={tooltipWidth} height="60" rx="4" />
                     <text x="9" y="18">{selectedPoint.game.name}</text>
@@ -1183,6 +1212,12 @@
   .tooltip text:first-of-type { font-weight: 700; }
   .exploration-point { fill: #16a34a; stroke: #166534; stroke-width: 2.5; }
   .exploration-ring { fill: none; stroke: #16a34a; stroke-width: 4; stroke-dasharray: 8 4; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px #16a34a); pointer-events: none; }
+  .exploration-ring.game-marker { fill: transparent; pointer-events: all; cursor: help; }
+  .game-marker:is(:hover, :focus-visible) { stroke-dasharray: none; }
+  .game-tooltip { display: none; pointer-events: none; }
+  .game-marker:is(:hover, :focus-visible) + .game-tooltip { display: block; }
+  .game-tooltip div { display: grid; padding: 5px 8px; background: white; border: 2px solid #15803d; border-radius: 5px; font-size: 12px; line-height: 15px; }
+  .game-tooltip strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   @media (max-width: 900px) {
     .point-count { margin-left: 0; }
   }

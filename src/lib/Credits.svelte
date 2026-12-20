@@ -101,7 +101,7 @@
 
     <section class="credits-block contributor-block">
       <h2>Ryota Tanaka</h2>
-      <p>Hexbin/Scatterplot<br />Heatmap<br />Some quiz questions<br />Animations</p>
+      <p>Hexbin/Scatterplot<br />Heatmap<br />Quiz<br />Camera<br />Animations</p>
     </section>
 
     <section class="credits-block">

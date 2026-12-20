@@ -136,6 +136,50 @@
   let explorationQuery = $state("");
   let explorationSuggestionsVisible = $state(false);
   let explorationGame = $state<SteamGame | null>(null);
+  const explorationStats = $derived.by(() => {
+    const game = explorationGame;
+    if (!game) return [];
+    const reviews = game.positive_reviews + game.negative_reviews;
+    const reviewCount = { label: "Total reviews", value: reviews.toLocaleString() };
+    const positive = {
+      label: "Positive reviews",
+      value: reviews ? `${((game.positive_reviews / reviews) * 100).toFixed(1)}%` : "No reviews",
+    };
+    const price = { label: "List price", value: game.price_no_sales === 0 ? "Free" : `$${game.price_no_sales.toFixed(2)}` };
+    const playtime = (minutes: number) => minutes < 60 ? `${minutes} min` : `${(minutes / 60).toFixed(1)} h`;
+    const median = { label: "Median playtime", value: playtime(game.median_playtime) };
+    const average = { label: "Average playtime", value: playtime(game.avg_playtime_forever) };
+    // Match the classification used by each chart.
+    const categories = explorationVisualization === 1 || explorationVisualization === 3
+      ? game.genres : [...game.genres, ...game.tags];
+    const indie = categories.some((tag) => tag.trim().toLowerCase() === "indie");
+    const group = { label: "Group", value: indie ? "Indie" : "Non-indie" };
+    switch (explorationVisualization) {
+      case 0:
+        return [price, median, { label: "Primary genre", value: game.genres[0] ?? game.tags[0] ?? "Unknown" }, reviewCount, positive];
+      case 1:
+        return [group, price, average, reviewCount, positive];
+      case 2:
+        return [group, { label: "Release year", value: game.release_date?.getFullYear() ?? "Unknown" }, price, reviewCount];
+      case 3: {
+        const owners = game.estimated_owners.replaceAll(",", "").split("..").map((bound) => bound.trim());
+        const range = owners.length === 2 && owners.every((bound) => /^\d+$/.test(bound))
+          ? owners.map((bound) => Number(bound).toLocaleString()).join(" – ")
+          : game.estimated_owners || "Unknown";
+        return [group, price, positive, reviewCount, { label: "Estimated owners", value: range }];
+      }
+      case 4:
+        return [group, reviewCount, { label: "Positive", value: game.positive_reviews.toLocaleString() },
+          { label: "Negative", value: game.negative_reviews.toLocaleString() }, positive];
+      case 5: {
+        const studio = game.developer.trim().toLowerCase();
+        const titles = games.filter((title) => title.developer.trim().toLowerCase() === studio);
+        return [group, reviewCount, { label: "Games by this studio", value: studio ? titles.length.toLocaleString() : "Unknown" }];
+      }
+      default:
+        return [];
+    }
+  });
   let explorationSearchError = $state("");
   let explorationSearchNotice = $state("");
   let playerIsWalking = $state(false);
@@ -553,6 +597,7 @@
       window.setTimeout(() => (transitionPhase = "idle"), 1100);
     }, 1100 + 1500);
   };
+
 
   const exitExploration = () => {
     if (transitionPhase !== "idle") return;
@@ -1347,8 +1392,15 @@
             </div>
           </div>
         {:else}
-          <p class="quiz-instructions">Match questions to answers. Pinch to select.</p>
-          <QuizMatching questions={quizQuestions} onResult={(perfect) => (quizPerfect = perfect)} />
+          <div class="quiz-instructions">
+            <p><strong>Camera</strong> — Point at a question with your left hand and an answer with your right. Pinch your thumb and index finger together on each hand to select. If no line appears, try another pair.</p>
+            <p><strong>If camera access is denied or fails</strong> — Click a question, then click its answer. To change a match, click the question again and choose a different answer.</p>
+            <p>Once every question has a line, click <strong>Check answers</strong>. Get them all right, then press <kbd>Space</kbd> to explore the games.</p>
+          </div>
+          <QuizMatching
+            questions={quizQuestions}
+            onResult={(perfect) => (quizPerfect = perfect)}
+          />
         {/if}
       </div>
     </main>
@@ -1443,17 +1495,24 @@
         {/each}
       </nav>
       {#if explorationGame}
-        <div class="exploration-game-summary">
+        <div class="exploration-game-summary" class:with-stats={explorationStats.length > 0} aria-live={explorationStats.length ? "polite" : undefined}>
           {#if explorationGame.header_image}<img
               src={explorationGame.header_image}
               alt={`${explorationGame.name} header image`}
             />{/if}
           <div>
             <strong>{explorationGame.name}</strong><span>
-              {explorationGame.developer} Â· {explorationGame.genres.join(
+              {explorationGame.developer} · {explorationGame.genres.join(
                 ", ",
               ) || "Unknown genre"}
             </span>
+            {#if explorationStats.length}
+              <dl>
+                {#each explorationStats as stat (stat.label)}
+                  <div><dt>{stat.label}</dt><dd>{stat.value}</dd></div>
+                {/each}
+              </dl>
+            {/if}
           </div>
         </div>
         {#if explorationVisualization === 0}
@@ -1855,6 +1914,8 @@
   }
 
   .keyboard-hint {
+    transform: scale(1.2);
+    transform-origin: top left;
     padding: 0.35rem 0.55rem;
     border-radius: 0.35rem;
     background: #fff;
@@ -2188,6 +2249,8 @@
     overflow-wrap: anywhere;
   }
 
+
+
   .npc-prompt > span {
     max-width: 100%;
   }
@@ -2316,6 +2379,13 @@
     margin: -0.85rem 0 0;
     color: #475569;
     font-size: 0.9rem;
+    line-height: 1.4;
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .quiz-instructions p {
+    margin: 0;
   }
 
   .quiz-resume-prompt {
@@ -2483,6 +2553,11 @@
     border-left: 3px solid #f97316;
     background: #fff7ed;
   }
+  .exploration-game-summary.with-stats {
+    box-sizing: border-box;
+    border-left-color: #15803d;
+    background: #f0fdf4;
+  }
   .exploration-game-summary img {
     width: 7rem;
     height: 3.25rem;
@@ -2492,6 +2567,22 @@
   .exploration-game-summary div {
     display: grid;
     gap: 0.15rem;
+  }
+  .exploration-game-summary.with-stats div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .exploration-game-summary dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin: 0.4rem 0 0;
+  }
+  .exploration-game-summary dt { font-size: 0.75rem; }
+  .exploration-game-summary dd { margin: 0; font-weight: 700; }
+  @media (max-width: 600px) {
+    .exploration-game-summary.with-stats { flex-wrap: wrap; }
+    .exploration-game-summary.with-stats img { display: none; }
   }
   .exploration-game-summary span {
     color: #6b7280;
@@ -2591,8 +2682,25 @@
     }
   }
 
-  .exploration-view :global(.parallel-coordinates .selection) {
-    min-height: 10.5rem;
+  /* Keep the chart stationary when hover details appear or wrap. */
+  .visualization-view :global(.parallel-coordinates .selection) {
+    height: 12rem;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    scrollbar-gutter: stable;
+  }
+
+  .visualization-view :global(.parallel-coordinates .selection > *) {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+
+  @media (max-width: 850px) {
+    .visualization-view :global(.parallel-coordinates .selection) {
+      height: 16rem;
+    }
   }
 
   .visualization-view {
@@ -2886,6 +2994,8 @@
     }
 
     .keyboard-hint {
+    transform: scale(1.2);
+    transform-origin: top left;
       margin-top: 0.5rem !important;
     }
 

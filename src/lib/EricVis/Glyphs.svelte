@@ -88,15 +88,16 @@
       return selectedGames.map((game, slot): Glyph => ({ key: `${company}|${game.app_id}`, company, group: COMPANY_GROUP.get(company)!, game, metrics: gameMetrics(game), slot, slotCount: selectedGames.length }));
     });
   });
+  const explorationMetrics = $derived(explorationGame ? gameMetrics(explorationGame) : null);
+  const missingMetrics = $derived(METRICS.filter(({ key }) => explorationMetrics?.[key] === null));
   const explorationGlyph = $derived.by(() => {
-    if (!explorationGame || !eligibleMetrics(explorationGame)) return null;
-    const company = normalizedCompany(explorationGame.developer) ?? (explorationGame.developer.trim() || 'Unknown developer');
+    if (!explorationGame || !explorationMetrics || missingMetrics.length) return null;
     return {
       key: `exploration|${explorationGame.app_id}`,
-      company,
-      group: COMPANY_GROUP.get(company) ?? null,
+      company: companyForGame(explorationGame),
+      group: groupForGame(explorationGame),
       game: explorationGame,
-      metrics: gameMetrics(explorationGame),
+      metrics: explorationMetrics,
       slot: 0,
       slotCount: 1
     } satisfies Glyph;
@@ -126,7 +127,6 @@
   let hoveredKey = $state<string | null>(null); let showFormulas = $state(false);
   let searchSelection = $state<Glyph | null>(null);
   const selected = $derived(searchSelection ? [searchSelection] : selectedKeys.map((key) => summaryByKey.get(key)).filter((value): value is Glyph => value !== undefined));
-  const hasMatches = $derived(explorationGame ? explorationGlyph !== null : subset.length > 0);
   const tutorialValueGames = new Set(['Don\'t Starve', 'Risk of Rain 2', 'Subnautica', 'Resident Evil 4', 'Sekiro', 'Counter-Strike: Source']);
   const isTutorialHighlighted = (glyph: Glyph) => {
     if (tutorialFilter === 'all') return true;
@@ -283,7 +283,13 @@
 </script>
 
 <section class=glyphs aria-labelledby=glyph-title>
-  {#if games.length === 0}<p class=empty-state>Loading Steam game data...</p>{:else if !hasMatches}<p class=empty-state>No eligible games from the selected companies were found in the dataset.</p>{:else}
+  {#if games.length === 0}
+    <p class="empty-state">Loading Steam game data...</p>
+  {:else if explorationGame && missingMetrics.length}
+    <p class="empty-state" role="status">A glyph for {explorationGame.name} requires data for {missingMetrics.map((metric) => metric.label).join(', ')}.</p>
+  {:else if !explorationGame && !subset.length}
+    <p class="empty-state">No eligible games from the selected companies were found in the dataset.</p>
+  {:else}
     <div class='visual-row'>
       {#if explorationGame}
         {@const glyph = explorationGlyph}
@@ -376,6 +382,7 @@
   .legend{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:.45rem}.legend-item{display:inline-flex;align-items:center;gap:.3rem}.swatch{width:.75rem;height:.75rem;border:1px solid #1e293b;display:inline-block}.swatch.aaa{background:#0284c7}.swatch.indie{background:#ea580c}.visual-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,18rem);gap:1rem;align-items:start}.chart-panel{min-width:0;overflow:visible}.chart-panel svg{width:100%;max-width:100%;height:auto}.reference-panel{min-width:0;padding:.65rem;border:1px solid #e2e8f0;background:#fff}.reference-trigger{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left}.reference-trigger:focus-visible{outline:2px solid #0f172a;outline-offset:3px}.reference-heading{display:block;margin-bottom:.3rem;color:#0f172a;font-size:.9rem;font-weight:700}.reference-trigger svg{display:block;width:100%;height:auto}.reference-border-pixel{fill:#0f172a;shape-rendering:crispEdges}.reference-pixel{fill:#dbeafe;shape-rendering:crispEdges}.reference-point{fill:#0284c7;stroke:#fff;stroke-width:2}.reference-eye-border{fill:#94a3b8;shape-rendering:crispEdges}.reference-eye{fill:#0f172a;shape-rendering:crispEdges}.reference-label{fill:#475569;font-size:10px}.reference-hint{display:block;margin-top:.25rem;color:#64748b;font-size:.75rem}.formula-window{margin-top:.55rem;padding:.5rem;border-top:1px solid #e2e8f0;color:#475569;font-size:.72rem}.formula-window p{margin:.25rem 0}.formula-window strong{color:#0f172a}
   .exploration-glyph-panel{min-width:0;padding:1rem;border:1px solid #e2e8f0;background:#fff;text-align:center}.exploration-glyph-panel svg{display:block;width:min(100%,18rem);height:auto;margin:1rem auto}.exploration-glyph-panel p{margin:0;color:#64748b;font-size:.8rem}
   .exploration-glyph-border{fill:#166534}.exploration-glyph-pixel{fill:#22c55e;fill-opacity:1}.exploration-glyph-vertex{stroke:#166534;stroke-width:2}
+  .exploration-glyph-panel .glyph-pixel.unclassified { fill: #22c55e; fill-opacity: 1; }
   .selection-status{margin-top:.6rem}.exploration-panel{display:none;margin-top:.85rem;padding:.75rem;border:1px solid #e2e8f0;background:#f8fafc}.exploration-panel h3{margin:0;color:#0f172a}.exploration-panel p{margin:.2rem 0 .55rem;color:#64748b;font-size:.82rem}.search-label{display:block;margin-bottom:.25rem;color:#334155;font-size:.78rem;font-weight:600}.game-search{box-sizing:border-box;width:100%;padding:.5rem .6rem;border:1px solid #94a3b8;background:#fff;color:#0f172a;font:inherit}.game-search:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.search-results{display:grid;gap:.35rem;margin-top:.5rem}.search-result{display:flex;justify-content:space-between;gap:1rem;width:100%;padding:.45rem .55rem;border:1px solid #cbd5e1;background:#fff;color:#0f172a;text-align:left;cursor:pointer}.search-result:hover,.search-result:focus-visible{border-color:#475569;background:#f1f5f9}.search-result small{color:#64748b}.search-empty{margin:0!important}.details{margin-top:.75rem;padding:.65rem .8rem;border-left:3px solid #94a3b8;background:#f8fafc;min-height:4rem}.details h3{margin:0;color:#0f172a}.details p{margin:.2rem 0 .55rem}.details-heading-row{display:flex;justify-content:space-between;gap:1rem;align-items:start}.clear-button{flex:none;padding:.35rem .55rem;border:1px solid #94a3b8;background:#fff;color:#334155;cursor:pointer}.clear-button:focus-visible{outline:2px solid #0f172a;outline-offset:2px}.comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.game-detail{display:grid;gap:.12rem;padding:.5rem;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:.78rem}.game-detail h4{margin:0 0 .15rem;color:#0f172a;font-size:.88rem}.detail-meta{color:#64748b}.detail-glyph{width:210px;height:210px;margin:0 auto .25rem}.empty-state{padding:1rem;background:#f8fafc;color:#64748b}@media(max-width:760px){.visual-row{grid-template-columns:1fr}.reference-panel{max-width:22rem}.comparison-grid{grid-template-columns:1fr}.details-heading-row{flex-direction:column}}
   .chart-panel {
     position: relative;
